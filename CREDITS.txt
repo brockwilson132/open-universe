@@ -1,0 +1,28 @@
+OPEN UNIVERSE: data and credits
+
+Stars        AT-HYG 3.2 by David Nash (astronexus), CC BY-SA 4.0. Tycho-2, Hipparcos and Gaia DR3 distances.
+Exoplanets   Open Exoplanet Catalogue (Hanno Rein and contributors).
+             K2-18 b added by hand from published values. Molecules marked Measured are published detections (for example JWST results for WASP-39 b, HD 189733 b and K2-18 b).
+Galaxies     2MASS Redshift Survey (Huchra et al. 2012, Macri et al. 2019), via the CORAS project; NGC/IC and local galaxies from the Celestia project.
+Planet maps  Celestia project content (CelestiaContent on GitHub), derived from NASA, USGS, ESA and JAXA data, by Askaniy Anpilogov, FarGetaNik, John Van Vliet, Bjorn Jonsson, Paul Schenk, ItzImcool, AstroChara and others. Licences vary by file (GPL-2.0+, CC BY, CC BY-SA).
+             Pluto, Charon and Uranus maps are CC BY-NC-SA 3.0: NOT for commercial use. Replace them before selling this game.
+Elevation    Rebuilt from the Celestia project's normal maps (USGS elevation models). Heights are scaled to known ranges, so shapes are real but heights are approximate.
+Landing sites and spacecraft   NASA 3D Resources. Apollo 15, Apollo 17 and Gale Crater terrain from NASA scans; horizontal and vertical scale fitted to known features.
+Engine       three.js (MIT), meshoptimizer decoder (MIT).
+
+Lettering    Rajdhani (Indian Type Foundry) and Doto (Oliver Lalan), both under the SIL Open Font License 1.1.
+
+Ground materials, rover and ship   made for this game.
+
+What is imagined: the surfaces of all exoplanets, planets marked "Imagined", fine ground detail and rocks everywhere, nebula and galaxy interiors, the Milky Way seen from outside, black hole discs.
+What is approximate: moon positions along their orbits (except the Moon and Jupiter's four large moons), ISS, Hubble and Juno positions.
+Scanner: amounts for solar system worlds are rounded textbook values. Anything marked Estimated is inferred from size, mass, temperature and the parent star. Star amounts assume a Sun-like mix unless iron was measured.
+Erupting vents on Io, Enceladus and Triton are at approximate real positions.
+Sky events: eclipse times come from the game's own orbits and were checked against published times to about a minute. Eclipsed Sun and Moon are drawn larger than life, and meteors fall about ten times more often than in reality.
+
+Career, mining, challenges and survival
+- Common elements in the ground follow the same sources as the scanner. Where rare metals turn up is a game simplification.
+- Research points, fuel costs, drive ranges and crafting recipes are invented for the game.
+- Landing challenges use real gravity and real sites. Engine power, fuel and starting height are simplified.
+- The docking arm on the space station is invented. The grand tour uses Voyager 2's real flyby dates.
+- Survival uses each world's temperature and air. Radiation is an estimate, and air and power drain faster than in a real suit.

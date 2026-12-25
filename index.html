@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Open Universe</title>
+<meta name="claude:search" content="Open Universe, a space exploration game for Meta Quest, laptop and phone. Fly from Earth through real maps of planets, 2.49 million stars, exoplanets and galaxies, land on worlds and walk on them. Dark, cinematic 3D view with cockpit panels. Similar in spirit to SpaceEngine.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2210%22 fill=%22%23ff9f56%22/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Raj;src:url(fonts/raj600.woff2) format("woff2");font-weight:600;font-display:swap}@font-face{font-family:Raj;src:url(fonts/raj700.woff2) format("woff2");font-weight:700;font-display:swap}@font-face{font-family:Dotted;src:url(fonts/doto.woff2) format("woff2");font-weight:900;font-display:swap}
+:root{color-scheme:dark;--ink:#f3f8f7;--mint:#a4e3d4;--amber:#ff9f56}*{box-sizing:border-box}html,body{margin:0;height:100%;background:#020507;color:var(--ink);font:600 17px/1.4 Raj,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}[hidden]{display:none!important}
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:max(24px,env(safe-area-inset-top)) max(28px,env(safe-area-inset-right)) max(36px,env(safe-area-inset-bottom)) max(28px,env(safe-area-inset-left));background:linear-gradient(0deg,#020507f0,#02050766 55%,transparent)}
+h1{font:900 clamp(46px,11vw,120px)/.92 Dotted,Raj,sans-serif;margin:0 0 26px;letter-spacing:-.02em;text-wrap:balance}
+.nums{display:flex;flex-wrap:wrap;gap:12px 36px;margin:0 0 28px;padding:0;list-style:none}.nums b{display:block;font:900 28px/1.1 Dotted,Raj,sans-serif;color:var(--ink)}.nums li{color:var(--mint);font-size:17px}
+button{font:700 21px Raj,system-ui,sans-serif;min-height:56px;padding:0 30px;border:3px dotted var(--mint);border-radius:28px;background:#0308099c;color:var(--ink);cursor:pointer;margin:0 12px 12px 0}#vr:not([hidden]),#vr[hidden]+#play{background:var(--amber);border-color:#ffd0a6;color:#1c0d02}button:focus-visible{outline:3px solid #fff;outline-offset:4px}
+#load{height:14px;width:min(420px,100%);background:radial-gradient(circle,#a4e3d444 2.4px,transparent 3px) 0 0/10px 14px}#bar{height:100%;width:3%;background:radial-gradient(circle,var(--amber) 3.4px,transparent 4px) 0 0/10px 14px;transition:width .3s}#err{color:#ff7a66;min-height:1.4em;margin:12px 0 0}
+#stick{position:fixed;left:max(20px,env(safe-area-inset-left));bottom:max(26px,env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:#0308094d;border:3px dotted #a4e3d4aa;touch-action:none}#stick i{position:absolute;inset:36px;border-radius:50%;background:#f3f8f766}
+#tb{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(26px,env(safe-area-inset-bottom));display:flex;gap:12px}#tb button{width:66px;height:66px;min-height:0;padding:0;margin:0;border-radius:50%;background:#0308094d;border:3px dotted #a4e3d4aa;touch-action:none}#tb svg{width:30px;stroke:var(--ink);fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/gltf":"./vendor/GLTFLoader.js","three/merge":"./vendor/BufferGeometryUtils.js","three/meshopt":"./vendor/meshopt_decoder.module.js"}}</script></head>
+<body><canvas id="c" tabindex="0" aria-label="Space view"></canvas>
+<div id="stick" hidden aria-label="Move"><i></i></div>
+<div id="tb" hidden><button id="jmp" aria-label="Up or jump"><svg viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></svg></button><button id="bst" aria-label="Boost"><svg viewBox="0 0 24 24"><path d="M5 5l7 7-7 7M12 5l7 7-7 7"/></svg></button></div>
+<main id="intro"><h1>Open Universe</h1><ul class="nums"><li><b>2,493,733</b>stars</li><li><b>5,078</b>exoplanets</li><li><b>47,527</b>galaxies</li><li><b>38</b>worlds mapped here at home</li></ul>
+<div id="load"><div id="bar"></div></div><div id="go" hidden><button id="vr" hidden>Enter VR</button><button id="play">Explore on this screen</button></div><p id="err" role="status"></p></main>
+<script type="module">
+// keep the game's files on this device where the page is allowed to; then start
+try { const S = navigator.serviceWorker; if (S && (!/^(localhost|127\.)/.test(location.hostname) || location.search.includes('sw=1'))) { const on = S.controller ? 0 : new Promise(r => S.addEventListener('controllerchange', r, { once: true })), late = new Promise(r => setTimeout(r, 4000)); await Promise.race([S.register('./sw.js', { updateViaCache: 'none' }).then(() => on), late]); navigator.storage?.persist?.().catch(() => {}); } } catch {}
+await import('./js/main.js');
+</script></body></html>

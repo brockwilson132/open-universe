@@ -24,5 +24,5 @@ button{font:700 21px Raj,system-ui,sans-serif;min-height:56px;padding:0 30px;bor
 <script type="module">
 // keep the game's files on this device where the page is allowed to; then start
 try { const S = navigator.serviceWorker; if (S && (!/^(localhost|127\.)/.test(location.hostname) || location.search.includes('sw=1'))) { const on = S.controller ? 0 : new Promise(r => S.addEventListener('controllerchange', r, { once: true })), late = new Promise(r => setTimeout(r, 4000)); await Promise.race([S.register('./sw.js', { updateViaCache: 'none' }).then(() => on), late]); navigator.storage?.persist?.().catch(() => {}); } } catch {}
-await import('./js/main.js');
+try { await import('./js/main.js'); } catch (e) { console.error(e); document.getElementById('load').hidden = true; document.getElementById('err').textContent = /webgl/i.test(e.message) ? 'This browser has no 3D graphics, so the game cannot run here.' : 'Could not start: ' + e.message + '. Reload to try again.'; }
 </script></body></html>

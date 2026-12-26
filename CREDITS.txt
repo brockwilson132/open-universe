@@ -4,10 +4,24 @@ Stars        AT-HYG 3.2 by David Nash (astronexus), CC BY-SA 4.0. Tycho-2, Hippa
 Exoplanets   Open Exoplanet Catalogue (Hanno Rein and contributors).
              K2-18 b added by hand from published values. Molecules marked Measured are published detections (for example JWST results for WASP-39 b, HD 189733 b and K2-18 b).
 Galaxies     2MASS Redshift Survey (Huchra et al. 2012, Macri et al. 2019), via the CORAS project; NGC/IC and local galaxies from the Celestia project.
-Planet maps  Celestia project content (CelestiaContent on GitHub), derived from NASA, USGS, ESA and JAXA data, by Askaniy Anpilogov, FarGetaNik, John Van Vliet, Bjorn Jonsson, Paul Schenk, ItzImcool, AstroChara and others. Licences vary by file (GPL-2.0+, CC BY, CC BY-SA).
-             Pluto, Charon and Uranus maps are CC BY-NC-SA 3.0: NOT for commercial use. Replace them before selling this game.
-Elevation    Rebuilt from the Celestia project's normal maps (USGS elevation models). Heights are scaled to known ranges, so shapes are real but heights are approximate.
-Landing sites and spacecraft   NASA 3D Resources. Apollo 15, Apollo 17 and Gale Crater terrain from NASA scans; horizontal and vertical scale fitted to known features.
+Planet maps  Public domain (NASA, USGS):
+             Earth   Blue Marble Next Generation, July 2004, by Reto Stockli, NASA Earth Observatory (NASA Goddard Space Flight Center). Toned for the game; sea color from the depth map. Arctic sea ice from the Celestia map.
+             Moon    CGI Moon Kit color map, NASA Scientific Visualization Studio, from the Lunar Reconnaissance Orbiter Camera (NASA/GSFC/Arizona State University).
+             Mars    Viking Color Mosaic Global 925m, USGS Astrogeology / NASA Ames, for everything finer than about 60 km; broad colors from the Celestia map.
+             Pluto, Charon   New Horizons Global Mosaic 300m, July 2017 (NASA/Johns Hopkins University Applied Physics Laboratory/Southwest Research Institute/USGS). Black and white originals: the tint is made for this game. The south was in winter darkness and is filled in.
+             Uranus and its rings   drawn for this game from published colors and ring radii.
+             Other worlds, and Venus: Celestia project content (CelestiaContent on GitHub), derived from NASA, USGS, ESA and JAXA data, by Askaniy Anpilogov, FarGetaNik, John Van Vliet, Bjorn Jonsson, Paul Schenk, ItzImcool, AstroChara and others. Licences vary by file (GPL-2.0+, CC BY, CC BY-SA).
+Elevation    Real heights in meters. Public domain unless noted:
+             Earth   GEBCO_08 grid with SRTM30 land heights, as NASA Earth Observatory topography and bathymetry maps (images by Jesse Allen, NASA Earth Observatory; data from GEBCO, British Oceanographic Data Centre). 25 m steps on land, cut off at 6,400 m; summits above that are set from published heights.
+             Moon    LRO LOLA DEM Global 128ppd v04 (NASA/GSFC/MIT/USGS). Close up: SLDEM2015, LRO LOLA and SELENE Kaguya TC DEM merge 60N60S 512ppd (NASA/GSFC/MIT, JAXA/SELENE, USGS); Apollo 17 DTM 1.5 m, LROC NAC (NASA/GSFC/Arizona State University, German Aerospace Center DLR, Haase et al. 2019); LOLA south pole DEM 5 m (Barker et al. 2021, NASA/GSFC).
+             Mars    MGS MOLA DEM Global 463m (NASA/JPL/GSFC/USGS). Close up: HiRISE digital terrain models (NASA/JPL-Caltech/University of Arizona); MSL Gale DEM Mosaic 1m v3 and Mars 2020 Jezero HiRISE and CTX DEM mosaics (NASA/JPL-Caltech/University of Arizona/MSSS/USGS).
+             Mercury MESSENGER USGS DEM Global 665m v2 (NASA/Johns Hopkins University Applied Physics Laboratory/Carnegie Institution of Washington/USGS).   Venus  Magellan Topography Global 4641m v02 (NASA/JPL/USGS).
+             Ceres, Vesta   Dawn FC HAMO DTM (NASA/JPL-Caltech/UCLA/MPS/DLR/IDA).   Phobos  Mars Express HRSC DEM Global 2ppd (ESA/DLR/FU Berlin, via USGS).
+             Pluto, Charon   New Horizons Global DEM 300m, July 2017 (NASA/JHUAPL/SwRI/LPI/USGS). About half of each was measured; the other half is a smooth guess.
+             HiRISE terrain models used: DTEEC_021747_1780_022380_1780, DTEEC_001521_2025_001719_2025, DTEEC_002055_2280_001976_2280, DTEEC_002391_1995_001890_1995, DTEEC_001513_1655_001777_1650, DTEEC_037262_1845_036761_1845, DTEPC_008591_2485_008644_2485, DTEEC_069665_2055_069731_2055, DTEEC_003474_1735_003540_1735, DTEEC_001432_2015_001630_2015.
+             Tethys and Dione: rebuilt from the Celestia project's normal maps and scaled to known ranges, so shapes are real but heights are approximate. All other moons and asteroids: relief is imagined.
+             NASA, USGS, ESA, JAXA and the others named here do not endorse this game.
+Landing sites and spacecraft   NASA 3D Resources.
 Engine       three.js (MIT), meshoptimizer decoder (MIT).
 
 Lettering    Rajdhani (Indian Type Foundry) and Doto (Oliver Lalan), both under the SIL Open Font License 1.1.

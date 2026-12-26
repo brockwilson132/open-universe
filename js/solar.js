@@ -1,5 +1,6 @@
 // The real solar system: orbits (JPL approximate elements), poles, sizes, moons, spacecraft and places to stand.
 import { PLACES } from './places.js';
+import { MORE } from './mapdata.js';
 export const AU = 149597870700, PC = 3.0856775814913673e16, LY = 9.4607304725808e15, G = 6.6743e-11, D = Math.PI / 180;
 export const ME = 5.9722e24, RE = 6371000, MJ = 1.89813e27, RJ = 69911000, RS = 695700000, MS = 1.98847e30;
 const el = (a, e, i, L, w, O, r) => ({ a, e, i, L, w, O, r });
@@ -97,11 +98,11 @@ export const SITES = [
   { n: 'Prometheus volcano', b: 'Io', lat: -1.5, lon: -153.9, off: 60, txt: 'A plume about 100 km tall that has erupted for decades.' },
   { n: 'Tiger stripes geysers', b: 'Enceladus', lat: -80.5, lon: 72, off: 28, txt: 'Jets of salty ocean water. They feed one of the rings of Saturn.' },
   { n: 'Hili geyser', b: 'Triton', lat: -57, lon: 28, off: 7, txt: 'Dark nitrogen plume 8 km tall, seen by Voyager 2 in 1989.' },
-  { n: 'Mount Everest', b: 'Earth', lat: 27.9881, lon: 86.9250, txt: 'The highest point on Earth, 8,849 m. The slopes around the summit are imagined.' },
-  { n: 'Grand Canyon', b: 'Earth', lat: 36.0400, lon: -112.1000, txt: 'South rim. The river course and depth are real, the walls between are imagined.' },
+  { n: 'Mount Everest', b: 'Earth', lat: 27.9881, lon: 86.9250, txt: 'The highest point on Earth, 8,849 m. Mountains measured to about 1 km, finer shapes are imagined.' },
+  { n: 'Grand Canyon', b: 'Earth', lat: 36.0400, lon: -112.1000, txt: 'South rim. The canyon is measured to about 1 km, finer shapes are imagined.' },
   { n: 'Sputnik Planitia', b: 'Pluto', lat: 20, lon: 172, txt: "Pluto's heart: a glacier of frozen nitrogen." },
 ];
-SITES.push(...PLACES); { const o = BODIES.map(b => b.n); SITES.sort((a, b) => (a.b === 'Earth' ? -1 : o.indexOf(a.b)) - (b.b === 'Earth' ? -1 : o.indexOf(b.b))); }   // grouped by world, Earth first
+SITES.push(...PLACES, ...MORE); { const o = BODIES.map(b => b.n); SITES.sort((a, b) => (a.b === 'Earth' ? -1 : o.indexOf(a.b)) - (b.b === 'Earth' ? -1 : o.indexOf(b.b))); }   // grouped by world, Earth first
 const y0 = 2460676.5; // 1 Jan 2025
 export const CRAFT = [
   { n: 'International Space Station', m: 'iss', size: 109, orb: 'Earth', alt: 420, inc: 51.6, P: .0644, txt: 'Lived in without a break since November 2000.' },

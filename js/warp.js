@@ -52,7 +52,7 @@ export function pushOut(m, s) { // last guard: never inside a world
 export const LEVELS = [['Cruise', 0], ['1× light', 1], ['100×', 100], ['10,000×', 1e4], ['1 million×', 1e6], ['100 million×', 1e8], ['1 billion×', 1e9], ['10 billion×', 1e10], ['1,000 trillion×', 1e15]];
 const REACH = [2, 3, 5, 7, 8], BURN = [0, .25, .6, 1, 1.3, 1.6, 2, 2.6, 3.5];   // top level for each star drive in Career, and fuel a second
 export const W = { lv: 0, last: 0, k: 0, v: 0, h: [0, 0, -1], eps: 0, trail: 0, amp: 0, acc: 0, cand: null, near: null };
-export const top = () => career() ? REACH[PL.lv(P, 'drive')] : 8, pull = () => PL.SPEED[PL.lv(P, 'drive')] * (1 + (stat('ship', 'speed') || 0));
+export const top = () => career() ? REACH[PL.lv(P, 'drive')] : 8, pull = () => PL.SPEED[PL.lv(P, 'drive')];   // PL.tune() has already counted the ship's parts
 const can = () => !gnd() && !S.auto && !S.ch;
 export function level(n, quiet) {
   if (!can()) return; if (n > top()) { say('Star drive at its limit', 'lock', career() && PL.lv(P, 'drive') < 4 ? 'Upgrade it to go faster' : ''); sound.blip(200, .2, .1, 'square'); n = top(); if (n === W.lv) return; }

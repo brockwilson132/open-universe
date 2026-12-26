@@ -47,7 +47,7 @@ async function light0(b, d) { // morning if there is one, else the brightest mom
   if (await fixSun(b, d)) return true; const el = () => dot(d, sunB(b)); if (el() > .10) return false; const day = b.pole ? 360 / Math.abs(b.pole[3]) : b.P ? Math.abs(b.P) : b.day || 1, J = S.JD; let bj = J, be = el(); for (let i = 1; i <= 96; i++) { S.sys.time(J + day * i / 96); const e = el(); if (e > be) { be = e; bj = J + day * i / 96; } } if (be < .015) bj = J; S.JD = bj; S.sys.time(bj); return bj !== J;
 }
 async function ready(b) { for (let i = 0; i < 4 && !b.height; i++) { if (i) { b.far(); b.near(); } say(i ? 'Scanning the surface again' : 'Scanning the surface', 'land'); await waitFor(() => b.height || S.att !== b && S.tgt?.b !== b, 7); if (S.att !== b && S.tgt?.b !== b) break; }   // a download that stalled is asked for again
-  take(b); return !!b.height && S.att === b; }
+  take(b); if (S.att === b) await b.close(nrm(S.pB)); return !!b.height && S.att === b; }
 function take(b) { if (S.att === b || S.auto || gnd() || len(sub(S.m, b.pos)) > b.R * 6) return; const i = inv(b.quat); S.att = b; S.ride = null; S.pB = rot(i, sub(S.m, b.pos)); S.qB = i.multiply(S.q); }   // a small moon you came for counts, even close to its planet
 function refuse(b) { // why you cannot land here, or null
   if (S.ch) return ['Finish the challenge first', 'cup']; if (b && b.landable) return null;
@@ -62,7 +62,7 @@ export async function land(at) { // at: a direction chosen by hand (water is fin
     low(false);
     const dry = !wet(b, d, 2), nn = dry && !look ? normal(b, d, 5) : null; if (nn && nn.slope > 22) look = nrm(flatTo(nn.up, d));   // on a steep slope, look down the valley and not into the rock
     const f = look || nrm(len(sub(d, d0)) > 1e-4 ? flatTo(sub(d, d0), d) : flatTo(rot(S.qB, Math.abs(dot(rot(S.qB, [0, 0, -1]), d)) > .95 ? [0, 1, 0] : [0, 0, -1]), d)); if (await light0(b, d)) fromB(); clear();
-    const g = b.R + (dry ? b.ground(d) : b.sea + DECK), far = len(sub(S.pB, mul(d, g))); if (!await hop(b, mul(d, g + 2.6), add(mul(d, g + 2), mul(f, Math.min(5000, b.R))), d, far < 400 ? 2 : 5.5)) return; S.att = null; attach(); if (S.att !== b) return; out(!dry);
+    await b.close(d); const g = b.R + (dry ? b.ground(d) : b.sea + DECK), far = len(sub(S.pB, mul(d, g))); if (!await hop(b, mul(d, g + 2.6), add(mul(d, g + 2), mul(f, Math.min(5000, b.R))), d, far < 400 ? 2 : 5.5)) return; S.att = null; attach(); if (S.att !== b) return; out(!dry);
   } catch (e) { console.error('landing', e); say('Landing stopped', 'x', String(e.message).slice(0, 70)); } finally { if (L.busy === tok) L.busy = 0; }
 }
 const DECK = .95;

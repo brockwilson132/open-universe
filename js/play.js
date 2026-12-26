@@ -12,17 +12,21 @@ export const TRACKS = [
 ];
 export const RP = [80, 250, 700, 1800];
 export const RANGE = [6 * AU, 200 * AU, 100 * LY, 120000 * LY, Infinity], SPEED = [1, 1.3, 1.7, 2.2, 3], SCAN = [0, 10 * LY, 100 * LY, 5000 * LY, Infinity], DRILL = [1, 1.6, 2.5, 4, 6], ROVER = [13, 17, 21, 26, 32], AIR = [12, 20, 35, 60, 120], TANK = [100, 160, 250, 400, 700];
+// Extras fitted to the ship change the numbers above by a share: { speed, range, fuel, scan }
+const BASE = { RANGE: RANGE.slice(), SPEED: SPEED.slice(), SCAN: SCAN.slice(), TANK: TANK.slice() };
+export function tune(s = {}) { const k = v => Math.max(.4, 1 + (v || 0)); for (let i = 0; i < 5; i++) { RANGE[i] = BASE.RANGE[i] * k(s.range); SPEED[i] = BASE.SPEED[i] * k(s.speed); SCAN[i] = BASE.SCAN[i] * k(s.scan); TANK[i] = Math.round(BASE.TANK[i] * k(s.fuel)); } TRACKS[5].v = TANK.map(String); }
 export const CRAFT = [
   { k: 'fuel', i: 'fuel', n: 'Fuel', get: '+30', need: { H: 2 } }, { k: 'air', i: 'air', n: 'Air tank', need: { O: 12 } }, { k: 'cell', i: 'bolt', n: 'Battery', need: { Si: 8, Fe: 4 } }, { k: 'beacon', i: 'lamp', n: 'Beacon', need: { Al: 4, Si: 3 } },
 ];
 // Trace metals: only found in the glowing samples. Placement is imagined.
 const TRACE = [['Ni', 20], ['Cu', 16], ['Li', 14], ['Co', 11], ['Zn', 9], ['Cr', 8], ['Mn', 8], ['Nd', 5], ['W', 5], ['Ag', 4], ['Au', 4], ['Pt', 4], ['U', 2]];
 export const start = () => ({ rp: 0, mode: 'explore', up: { drive: 1, scan: 1, drill: 1, rover: 1, suit: 1, tank: 1 }, mat: {}, items: { air: 0, cell: 0, beacon: 0 }, fuel: 100, marks: [], best: {}, beacons: [], dug: {} });
+export const LOAD = { k: 1 };   // builds: how much more or less than one load you can carry
 export const lv = (p, k) => p.up[k] - 1;
-export const cost = (p, t) => p.up[t.k] >= 5 ? null : { rp: RP[p.up[t.k] - 1], need: t.need[p.up[t.k] - 1] };
+export const cost = (p, t) => p.up[t.k] >= 5 ? null : p.mode !== 'career' || p.up[t.k] < (p.top?.[t.k] || 1) ? { rp: 0, need: {} } : { rp: RP[p.up[t.k] - 1], need: t.need[p.up[t.k] - 1] };   // free in Explore, and for a level you already own
 export const has = (p, need) => Object.entries(need).every(([e, n]) => (p.mat[e] || 0) >= n);
 const pay = (p, need) => { for (const [e, n] of Object.entries(need)) { p.mat[e] = +(p.mat[e] - n).toFixed(2); if (p.mat[e] <= .004) delete p.mat[e]; } };
-export function upgrade(p, t) { const c = cost(p, t); if (!c || p.rp < c.rp || !has(p, c.need)) return false; p.rp -= c.rp; pay(p, c.need); p.up[t.k]++; return true; }
+export function upgrade(p, t) { const c = cost(p, t); if (!c || p.rp < c.rp || !has(p, c.need)) return false; p.rp -= c.rp; pay(p, c.need); p.top = p.top || {}; p.top[t.k] ??= p.up[t.k]; p.up[t.k]++; if (p.mode === 'career') p.top[t.k] = Math.max(p.top[t.k], p.up[t.k]); return true; }
 export function craft(p, c) { if (!has(p, c.need) || c.k === 'fuel' && p.fuel >= TANK[lv(p, 'tank')]) return false; pay(p, c.need); if (c.k === 'fuel') p.fuel = Math.min(TANK[lv(p, 'tank')], p.fuel + 30); else p.items[c.k]++; return true; }
 export const fuelFor = d => Math.round(Math.max(1, 2 + 3 * Math.log10(Math.max(1, d / 1e6))));
 // What a load of ground contains, element by element. list: [formula, percent or null]

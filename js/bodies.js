@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeHeight, loadHgz } from './terrain.js';
 import * as S from './shaders.js';
 import { SHAPES } from './places.js';
+import * as MAPS from './maps.js';
 import { skyUniforms } from './sky.js';
 import { BODIES, AU, PC, G, D, ME, RE, MJ, RJ, RS, MS, jd, planetPos, moonPos, orbit, ecl2eq, dirRD } from './solar.js';
 
@@ -16,7 +17,7 @@ const texCache = new Map();
 export let aniso = 4;
 export function tex(name, srgb = 0, wrap = 1) {
   if (texCache.has(name)) return texCache.get(name);
-  const t = TL.load('tex/' + name + (name.includes('.') ? '' : '.jpg'), undefined, undefined, () => console.warn('missing texture', name));
+  const t = TL.load('tex/' + name + (/\.\w+$/.test(name) ? '' : '.jpg'), undefined, undefined, () => console.warn('missing texture', name));
   t.wrapS = wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; if (name.startsWith('m_')) t.wrapT = THREE.RepeatWrapping; t.anisotropy = name.startsWith('m_') ? 8 : aniso; texCache.set(name, t); return t;
 }
 export function dropTex(name) { const t = texCache.get(name); if (t) { t.dispose(); texCache.delete(name); } }
@@ -74,7 +75,7 @@ export class SunShadow { // the scene seen from the sun: whatever it cannot see 
 }
 
 // ---------- a planet, moon or asteroid
-let ID = 1;
+let ID = 1, halfT = null, halfK = 0;
 export class Body {
   constructor(o) {
     Object.assign(this, { id: ID++, kind: 'rock', real: true, T: 250, ...o });
@@ -85,7 +86,7 @@ export class Body {
   uniforms() {
     const a = this.atm, R = this.R;
     return {
-      uBio: { value: new THREE.Vector4(this.real && this.n === 'Earth' ? 1 : 0, 0, 0, 0) }, uLand: { value: new V3(.1, .1, .06) }, cOff: { value: new V3() }, camB: { value: new V3(3, 0, 0) }, uR: { value: R }, toB: { value: new THREE.Matrix3() }, map: { value: flat }, hmap: { value: flatH }, night: { value: flat }, det: { value: detail },
+      tm: { value: MAPS.win() }, uT: { value: new THREE.Vector4() }, uBio: { value: new THREE.Vector4(this.real && this.n === 'Earth' ? 1 : 0, 0, 0, 0) }, uLand: { value: new V3(.1, .1, .06) }, cOff: { value: new V3() }, camB: { value: new V3(3, 0, 0) }, uR: { value: R }, toB: { value: new THREE.Matrix3() }, map: { value: flat }, hmap: { value: flatH }, night: { value: flat }, det: { value: detail },
       tint: { value: new V3(...(this.tint || [1, 1, 1])) }, uK: { value: new THREE.Vector4(this.sea ?? 0, 2 * Math.PI * R / 2048, 1, this.sea !== undefined ? 1 : 0) }, uNight: { value: 0 }, uGas: { value: this.kind === 'gas' ? 1 : 0 }, uTime: { value: 0 },
       ...light, mA: { value: tex(this.kind === 'ice' ? 'm_ice' : 'm_regolith') }, mB: { value: tex('m_rock') }, mC: { value: tex('m_sand') }, uMat: { value: new THREE.Vector4(a && !a.thin && this.kind === 'rock' ? .52 : 0, this.kind === 'ice' ? .8 : 1, Q.steps, this.kind === 'ice' ? 1 : 0) }, shine: { value: new THREE.Vector4(0, 0, 1, 0) }, upB: { value: new V3(0, 0, 1) }, uGlow: { value: this.glow || 0 }, uFace: { value: 0 }, ringS: { value: new THREE.Vector4(...(this.rings ? [this.rings.a * 1e3 / R, this.rings.b * 1e3 / R, 0, this.rings.op] : [0, 0, 0, 0])) },
       aSun: { value: new V3(1, 0, 0) }, sunCol: { value: new V3(1, 1, 1) }, aOn: { value: a ? 1 : 0 }, uIn: { value: 0 }, ...skyUniforms(),
@@ -113,23 +114,27 @@ export class Body {
     if (this.night) { u.night.value = tex(this.night); u.uNight.value = 1; }
     const spec = { R: this.R, kind: this.kind, seed: this.seed ?? seedOf(this.n) % 9973, amp: this.amp ?? Math.min(9000, this.R * .003), sea: this.sea, rough: this.rough, crater: this.crater, T: this.T, pal: this.pal || [0x555555, 0x888888], shoal: this.shoal, deep: this.deep, snow: this.snow, bands: this.bands, regions: [], shapes: this.real ? SHAPES[this.n] : undefined };
     try {
-      if (this.dem) spec.map = await loadHgz(this.demAt || 'data/h_' + this.dem + '.hgz', 2048, 1024);
+      if (this.dem) spec.map = await loadHgz(this.demAt || 'data/h_' + this.dem + '.hgz', 2048, 1024); if (spec.map && this.demK) spec.map.k = this.demK;
       if (this.rugged) spec.ruf = new Uint8Array(await (await fetch(this.rugged)).arrayBuffer());
       for (const r of this.regions || []) { const m = await loadHgz('data/' + r.f + '.hgz', r.W, r.H); spec.regions.push({ ...r, data: m.data }); }
     } catch (e) { console.warn('elevation', this.n, e.message); }
     if (old()) return; this.spec = spec; this.height = makeHeight(spec); pool.all({ t: 'body', id: this.id, spec });
-    if (spec.map) this.setH(spec.map.W, spec.map.H, spec.map.data);
+    if (spec.map) this.setH(spec.map.W, spec.map.H, spec.map.data, spec.map.k);
     else pool.run({ t: 'paint', id: this.id }, 'maps', m => {
       if (!this.u || old() || !m.col) return; this.setH(m.W, m.H, m.ht);
       if (!this.tex) { const f = new Uint8Array(m.col.length), w = m.W * 4; for (let y = 0; y < m.H; y++) f.set(m.col.subarray(y * w, y * w + w), (m.H - 1 - y) * w); const t = new THREE.DataTexture(f, m.W, m.H); t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; u.map.value = t; this.big = t; }
     });
     this.ready = 2;
   }
-  setH(W, H, d) {
-    const h = new Uint16Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) h[(H - 1 - y) * W + x] = THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, d[y * W + x])));
+  setH(W, H, d, k = 1) {
+    const h = new Uint16Array(W * H), half = v => THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, v)));
+    if (d instanceof Int16Array) { if (halfK !== k) { halfT ??= new Uint16Array(65536); halfK = k; for (let i = 0; i < 65536; i++) halfT[i] = half((i - 32768) * k); } for (let y = 0; y < H; y++) for (let x = 0, a = (H - 1 - y) * W, b = y * W; x < W; x++) h[a + x] = halfT[d[b + x] + 32768]; }   // a table is about ten times faster
+    else for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) h[(H - 1 - y) * W + x] = half(d[y * W + x] * k);
     const t = new THREE.DataTexture(h, W, H, THREE.RedFormat, THREE.HalfFloatType); t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
     this.u.hmap.value = t; this.u.uK.value.y = 2 * Math.PI * this.R / W; this.ht = t;
   }
+  fine(d) { return MAPS.fine(this, d); }   // is the best terrain for this spot here yet?
+  close(d) { return MAPS.close(this, d); }   // fetch it, then resolve
   ground(d) { if (!this.height) return 0; const h = this.height(d[0], d[1], d[2], 2); return this.sea !== undefined ? Math.max(h, this.sea) : h; }
   // cam: camera position in this body's own rotating frame, metres from its centre
   update(cam, dist, sunB, sunCol, rel, t) {
@@ -138,7 +143,7 @@ export class Body {
     this.group.position.set(...rel); this.group.quaternion.copy(this.quat);
     const fz = 1 / (1 - (this.flat || 0)); u.camB.value.set(cam[0] / R, cam[1] / R, cam[2] / R * fz); u.toB.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(this.quat.clone().invert()).premultiply(new THREE.Matrix4().makeScale(1, 1, fz)));  // squashed planets are treated as spheres in stretched space
     u.aSun.value.copy(sunB); u.sunCol.value.copy(sunCol); u.uTime.value = t;
-    if (this.dn < 1) this.near();
+    if (this.dn < 1) this.near(); if (this.ready === 2) MAPS.step(this, cam, l);
     let ok = false;
     if (this.ready === 2 && dist < R * reach) { this.lod ??= new Lod(this); const iq = this.quat.clone().invert(); ok = this.lod.update(cam, l, new V3(...view.d).applyQuaternion(iq), view.half); }
     else if (this.lod && dist > R * reach * 1.4) { this.lod.dispose(); this.lod = null; }
@@ -177,12 +182,13 @@ class Lod {
     if (!n) { const s = 2 / (1 << lv), d = [0, 0, 0]; cubeDir(f, -1 + (i + .5) * s, -1 + (j + .5) * s, d); n = { k, f, lv, i, j, d, size: this.b.R * s * Math.PI / 4, st: 0, used: 0, h: 0 }; this.nodes.set(k, n); }
     n.used = this.tick; return n;
   }
-  req(n, pr) { if (n.st === 0) this.want.push([pr, n]); }
+  req(n, pr) { if (n.st === 0 || n.re && n.st === 2) this.want.push([pr, n]); }
+  renew(d, a) { for (const n of this.nodes.values()) if (n.st && n.d[0] * d[0] + n.d[1] * d[1] + n.d[2] * d[2] > Math.cos(Math.min(3.1, a + n.size / this.b.R * .75))) n.re = 1; }   // rebuild the pieces around d; the old ones stay until then
   make(n, m) {
-    if (!this.b.lod || this.b.lod !== this) return; if (!m.pos) { n.st = 0; return; }
+    if (!this.b.lod || this.b.lod !== this) return; if (!m.pos) { n.st = n.mesh ? 2 : 0; return; } if (this.nodes.get(n.k) !== n) return; const was = n.mesh; if (was) { this.group.remove(was); was.geometry.index = null; was.geometry.dispose(); }
     const g = new THREE.BufferGeometry(), A = THREE.BufferAttribute; g.setAttribute('position', new A(m.pos, 3)); g.setAttribute('normal', new A(m.nrm, 3)); g.setAttribute('ex', new A(m.ex, 4)); g.setIndex(index(Q.grid));
     g.boundingSphere = new THREE.Sphere(new V3(), n.size * .95 + (m.hi - m.lo) * .6 + 5);
-    const me = new THREE.Mesh(g, this.b.mat), off = new V3(m.C[0] % 8192, m.C[1] % 8192, m.C[2] % 8192), u = this.b.u, face = n.f >> 1; me.visible = false; me.layers.enable(3); me.layers.enable(4);
+    const me = new THREE.Mesh(g, this.b.mat), off = new V3(m.C[0] % 8192, m.C[1] % 8192, m.C[2] % 8192), u = this.b.u, face = n.f >> 1; me.visible = !!was && was.visible; me.layers.enable(3); me.layers.enable(4);
     me.onBeforeRender = () => { u.cOff.value.copy(off); u.uFace.value = face; this.b.mat.uniformsNeedUpdate = true; };
     me.position.set(...m.C); n.mesh = me; n.C = m.C; n.h = (m.lo + m.hi) / 2; n.st = 2; this.group.add(me);
   }
@@ -206,7 +212,7 @@ class Lod {
     const roots = [0, 1, 2, 3, 4, 5].map(f => this.node(f, 0, 0, 0)); roots.forEach(n => this.req(n, -1));
     let ok = roots.every(n => n.st === 2); if (ok) roots.forEach(walk);
     this.want.sort((a, b) => a[0] - b[0]);
-    for (const [, n] of this.want) { if (!pool.free) break; n.st = 1; pool.run({ t: 'chunk', id: b.id, key: n.k, f: n.f, lv: n.lv, i: n.i, j: n.j, n: Q.grid }, 'chunk', m => this.make(n, m)); }
+    for (const [, n] of this.want) { if (!pool.free) break; n.re = 0; if (n.st === 0) n.st = 1; pool.run({ t: 'chunk', id: b.id, key: n.k, f: n.f, lv: n.lv, i: n.i, j: n.j, n: Q.grid }, 'chunk', m => this.make(n, m)); }
     if (ok) { for (const n of this.last || []) n.mesh && (n.mesh.visible = false); for (const n of show) n.mesh.visible = true; this.last = show; }
     if (this.nodes.size > Q.cache && this.tick % 30 === 0) for (const [k, n] of this.nodes) if (n.lv > 0 && n.st !== 1 && this.tick - n.used > 240) { if (n.mesh) { this.group.remove(n.mesh); n.mesh.geometry.index = null; n.mesh.geometry.dispose(); } this.nodes.delete(k); }
     this.pending = this.want.length; return ok;
@@ -256,8 +262,7 @@ export class System {
 
 export function solSystem() {
   const s = new System({ n: 'Sun', pc: [0, 0, 0], idx: -1, star: { T: 5772, R: 1, M: 1, L: 1, am: 4.83 }, sol: true });
-  const REG = { Moon: [{ f: 'r_apollo15', lat: 26.13222, lon: 3.63386, W: 512, H: 512, mpp: 59000 / 512 }, { f: 'r_apollo17', lat: 20.1908, lon: 30.77168, W: 512, H: 512, mpp: 128000 / 512 }], Mars: [{ f: 'r_gale', lat: -5.4, lon: 137.8, W: 385, H: 512, mpp: 154000 / 260, ox: 2, oy: -46 }] };
-  for (const b of BODIES) s.add(new Body({ ...b, R: b.R * 1000, tex: b.n.toLowerCase(), regions: REG[b.n] })); return s;
+  for (const b of BODIES) s.add(new Body({ ...b, R: b.R * 1000, tex: b.n.toLowerCase(), ...MAPS.WORLD[b.n] })); return s;
 }
 
 const PAL = {

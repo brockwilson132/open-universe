@@ -68,20 +68,23 @@ vec3 lampL(vec3 w,vec3 n){if(lamp.w<=0.)return vec3(0.);vec3 l=w-lampO;float d=l
 export const groundFS = /*glsl*/`
 precision highp float; varying vec3 vN,vD,vL,vR,vM,vT,vW; varying float vH,vDist;
 uniform sampler2D map,hmap,night,det,mA,mB,mC; uniform vec3 tint,camB; uniform vec4 uK,ringS,uMat; // uK: sea level, metres per height texel, near detail, has sea. uMat: sand share, relief, map-shadow steps, ice
-uniform float uNight,uGas,uTime,uGlow,uFace; uniform vec4 uBio; uniform vec3 uLand; // uBio.x: a living world with plants, sand and snow; uLand: color of the land around you
+uniform float uNight,uGas,uTime,uGlow,uFace; uniform vec4 uBio,uFog; uniform vec3 uLand; uniform sampler2D tm; uniform vec4 uT; // tm, uT: sharper color tiles near you (maps.js) // uBio.x: a living world with plants, sand and snow; uLand: color of the land around you
 ${ATM} ${TONE} ${LIGHT}
 const float PI=3.14159265;
 void main(){
   vec3 d=normalize(vD); float lon=atan(d.y,d.x),lat=asin(clamp(d.z,-1.,1.)); vec2 uv=vec2(lon/(2.*PI)+.5,lat/PI+.5);
   vec2 gx=dFdx(uv),gy=dFdy(uv); gx.x-=floor(gx.x+.5);gy.x-=floor(gy.x+.5);
   if(uGas>.5){float w=texture2D(det,vec2(uv.x*6.+uTime*.004,uv.y*14.)).r-.5;uv+=vec2(w*.004,w*.0016);}
-  vec3 c=textureGrad(map,uv,gx,gy).rgb; c=c*c; vec3 n=normalize(vN),ng=n;
+  vec3 c=textureGrad(map,uv,gx,gy).rgb;
+  if(uT.z>0.){vec2 p=vec2(uv.x,1.-uv.y)*uT.zw,q=p-uT.xy;q.x-=uT.z*floor(q.x/uT.z+.5);float k=(1.-smoothstep(1.5,1.95,max(abs(q.x),abs(q.y))))*(1.-smoothstep(1.5,4.5,max(length(gx*uT.zw),length(gy*uT.zw))*512.));
+    if(k>0.){vec4 t=textureLod(tm,(uT.xy+q)*.25,0.);c=mix(c,t.rgb/max(t.a,.01),k*t.a);}}
+  c=c*c; vec3 n=normalize(vN),ng=n;
   vec3 e=normalize(vec3(-d.y,d.x,1e-5)),no=cross(d,e); float mu=dot(d,aSun),cl=max(cos(lat),.06);
   float far=smoothstep(uK.y*6.,uK.y*60.,vDist),sh=1.,cav=1.;
   if(uGas<.5&&far>0.){ // crisp relief from the elevation map when seen from space
     vec2 tx=1./vec2(textureSize(hmap,0));
     float hx=textureGrad(hmap,uv+vec2(tx.x,0.),gx,gy).r-textureGrad(hmap,uv-vec2(tx.x,0.),gx,gy).r, hy=textureGrad(hmap,uv+vec2(0.,tx.y),gx,gy).r-textureGrad(hmap,uv-vec2(0.,tx.y),gx,gy).r;
-    vec3 nm=normalize(d-e*(hx/(2.*uK.y*cl))-no*(hy/(2.*uK.y))); n=normalize(mix(n,nm,far));
+    vec3 nm=normalize(d-e*(hx/(2.*uK.y*cl))-no*(hy/(2.*uK.y))); n=normalize(mix(n,nm,smoothstep(uK.y*30.,uK.y*110.,vDist))); // closer in, the ground mesh itself is finer than the map
     if(mu>-.05&&mu<.75){ // walk toward the sun across the map: crater rims and mountains cast real shadows
       float h0=textureGrad(hmap,uv,gx,gy).r+uK.y*.03,ta=mu/sqrt(max(1.-mu*mu,1e-4)),s=uK.y*1.1,o=0.;vec2 dir=normalize(vec2(dot(aSun,e),dot(aSun,no)));
       for(int i=0;i<12;i++){if(float(i)>=uMat.z)break;vec2 q=uv+vec2(dir.x/(2.*PI*uR*cl),dir.y/(PI*uR))*s;float h=textureGrad(hmap,q,gx,gy).r;o=max(o,(h-(h0+s*ta+s*s/(2.*uR)))/(s*.03+uK.y*.02));s*=1.42;}
@@ -140,13 +143,13 @@ void main(){
   if(uNight>.5){vec3 q=textureGrad(night,uv,gx,gy).rgb;col+=q*q*smoothstep(.05,-.12,mu)*1.6;}
   if(uGlow>0.){float k=smoothstep(.10,.0,abs(texture2D(det,vL.xy/1024.+.1).r-.5))*smoothstep(.2,.55,texture2D(det,vL.yz/4096.).r);col+=vec3(1.,.22,.03)*k*uGlow*(.7+.6*cav);}
   col=col*vT+phase(vR,vM,dot(-V,aSun));
-  gl_FragColor=vec4(tone(col),1.);
+  gl_FragColor=vec4(tone(col),1.); if(uFog.w>0.)gl_FragColor.rgb=mix(uFog.rgb,gl_FragColor.rgb,exp(-vDist*uFog.w)); // weather
 }`;
 // Boulders take their colour from the ground map right under the player, so they match every world.
 export const rockVS = /*glsl*/`varying vec3 vN,vO,vC,vW;varying vec3 vNo;uniform sampler2D map;uniform mat3 toB;uniform vec3 upB;
 void main(){vec4 p=instanceMatrix*vec4(position,1.);vN=mat3(instanceMatrix)*normal;vNo=normal;float s=length(instanceMatrix[0].xyz);vO=position*s+instanceMatrix[3].xyz*.37;vec4 wp=modelMatrix*p;vW=toB*wp.xyz;
  vec3 m=textureLod(map,vec2(atan(upB.y,upB.x)/6.2831853+.5,asin(clamp(upB.z,-1.,1.))/3.14159265+.5),1.).rgb;float h=fract(sin(dot(instanceMatrix[3].xyz,vec3(12.9,78.2,37.7)))*43758.5);vC=m*m*mix(.55,1.05,h);gl_Position=projectionMatrix*viewMatrix*wp;${LOGZ}}`;
-export const rockFS = /*glsl*/`precision highp float;varying vec3 vN,vO,vC,vW,vNo;uniform sampler2D mB,mA;uniform vec3 tint,upB;uniform vec4 uMat;
+export const rockFS = /*glsl*/`precision highp float;varying vec3 vN,vO,vC,vW,vNo;uniform sampler2D mB,mA;uniform vec3 tint,upB;uniform vec4 uMat,uFog;
 ${ATM} ${TONE} ${LIGHT}
 void main(){vec3 n=normalize(vN),o=normalize(vNo),w=pow(abs(o),vec3(5.));w/=w.x+w.y+w.z;
  vec3 x=texture2D(mB,vO.yz/2.2).rgb,y=texture2D(mB,vO.xz/2.2).rgb,z=texture2D(mB,vO.xy/2.2).rgb;vec3 m=x*w.x+y*w.y+z*w.z-.5;vec3 f=texture2D(mA,vO.xz*1.3+vO.y).rgb-.5;
@@ -155,7 +158,7 @@ void main(){vec3 n=normalize(vN),o=normalize(vNo),w=pow(abs(o),vec3(5.));w/=w.x+
  float mu=dot(upB,aSun),nl=max(dot(n,aSun),0.);vec3 sT=vec3(1.),sky=vec3(0.);
  if(aOn>.5){sT=exp(-(aRay+hazeT())*airm(mu))*smoothstep(-.12,0.,mu);sky=(aRay*1.5+aMie*min(aP.y,.8)*.7)*sunCol*smoothstep(-.18,.35,mu)*.9*(.65+.35*dot(n,upB));sT=mix(sT,max(sT,vec3(.35)*smoothstep(-.05,.3,mu)),step(.99,aP.y));}else nl*=smoothstep(-.02,.01,mu);
  vec3 ec=eclipse(upB);sT*=ec;sky*=ec;float sh=castS(vW,normalize(vN));float bounce=.05*max(-dot(n,upB),0.)*max(mu,0.);
- vec3 col=c*(sunCol*sT*(nl*sh*1.25+bounce)+sky+.005+skyLight(upB,n)+shine.w*vec3(.5,.72,1.)*max(dot(n,shine.xyz),0.)+lampL(vW,n));gl_FragColor=vec4(tone(col),1.);}`;
+ vec3 col=c*(sunCol*sT*(nl*sh*1.25+bounce)+sky+.005+skyLight(upB,n)+shine.w*vec3(.5,.72,1.)*max(dot(n,shine.xyz),0.)+lampL(vW,n));gl_FragColor=vec4(tone(col),1.);if(uFog.w>0.)gl_FragColor.rgb=mix(uFog.rgb,gl_FragColor.rgb,exp(-length(vW)*uFog.w));}`;
 // Grass, bushes and trees near you: crossed cards from one picture sheet, lit per corner so they cost almost nothing per pixel.
 export const plantVS = /*glsl*/`attribute vec4 iA,iB;varying vec2 vUv;varying vec3 vC;uniform mat3 toB;uniform vec3 upB,uE,uN,uLand;uniform float uTime,uDens,uFar;
 ${ATM} ${LIGHT}
@@ -175,23 +178,24 @@ export const plantFS = /*glsl*/`precision highp float;varying vec2 vUv;varying v
 void main(){vec4 t=texture2D(atl,vUv);float a=clamp((t.a-.45)/max(fwidth(t.a),.02)+.5,0.,1.);if(vC.g<=0.0&&vUv.x>.75&&vUv.y<.5)a=t.a;if(a<.06)discard;gl_FragColor=vec4(tone(t.rgb*t.rgb*vC),a);}`;
 // Footprints and wheel tracks: thin quads that darken and shade the ground beneath them
 export const markVS = /*glsl*/`attribute vec4 mk;varying vec2 q;varying float vK,vA;varying vec3 vA1,vA2;uniform mat3 toB;void main(){q=uv*2.-1.;vK=mk.x;vA=mk.y;vA1=normalize(mat3(instanceMatrix)*vec3(1.,0.,0.));vA2=normalize(mat3(instanceMatrix)*vec3(0.,0.,1.));vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);gl_Position=projectionMatrix*viewMatrix*w;${LOGZ}gl_Position.z-=.0085*gl_Position.w;}`;
-export const markFS = /*glsl*/`precision highp float;varying vec2 q;varying float vK,vA;varying vec3 vA1,vA2;uniform vec3 aSun;
+export const markFS = /*glsl*/`precision highp float;varying vec2 q;varying float vK,vA;varying vec3 vA1,vA2;uniform vec3 aSun;uniform float uDay;
 float boot(vec2 p){float x=p.x*(1.+.10*p.y)-.06*sin(p.y*2.6);float a=length(vec2(x*1.45,(p.y+.36)*1.25))-.62,b=length(vec2(x*1.75,(p.y-.60)*1.7))-.52;return min(a,b);}
 void main(){float h,al;if(vK<.5){float d=boot(q);if(d>.10)discard;float tr=step(.35,fract(q.y*6.5+.1))*step(d,-.05);h=mix(-1.,-.45,tr);al=smoothstep(.10,.0,d);float rim=smoothstep(.10,.03,d)*smoothstep(-.02,.03,d);h+=rim*1.6;}
  else{float x=abs(q.x);if(x>.98)discard;float c=step(.42,fract(q.y*2.+x*1.1));h=x<.82?mix(-.9,-.25,c):.45;al=smoothstep(.98,.86,x);}
  float gx=dFdx(h),gy=dFdy(h);float l=dot(aSun,vA1)*sign(q.x)*.25+(h<0.?-.34+h*.12:.20);
- gl_FragColor=vec4(vec3(step(0.,l)),clamp(abs(l),0.,.55)*al*vA);}`;
+ gl_FragColor=vec4(vec3(step(0.,l)),clamp(abs(l),0.,.55)*al*vA*(l>0.?uDay:1.));}`;
 
 export const skyVS = /*glsl*/`varying vec3 vP,vR,vM,vT; uniform mat3 toB; uniform vec3 camB; uniform float uR,uIn;
 ${ATM}
 void main(){vec4 wp=modelMatrix*vec4(position,1.);vP=toB*wp.xyz;vR=vM=vec3(0.);vT=vec3(1.);
- if(uIn>.5){vec3 rd=normalize(vP);float b=dot(camB,rd),q=b*b-dot(camB,camB)+.99995;scatter(camB,rd,q>0.&&b<0.?-b-sqrt(q):1e9,16,vR,vM,vT);}
+ if(uIn>.5){vec3 rd=normalize(vP);float b=dot(camB,rd),q=b*b-dot(camB,camB)+1.-18000./uR;scatter(camB,rd,q>0.&&b<0.?-b-sqrt(q):1e9,16,vR,vM,vT);}
  gl_Position=projectionMatrix*viewMatrix*wp; ${LOGZ}}`;
-export const skyFS = /*glsl*/`precision highp float; varying vec3 vP,vR,vM,vT; uniform vec3 camB; uniform float uIn;
+export const skyFS = /*glsl*/`precision highp float; varying vec3 vP,vR,vM,vT; uniform vec3 camB; uniform float uIn,uR; uniform vec4 uFog; // rays pass 9 km under the reference sphere: real ground can lie that low
 ${ATM} ${TONE}
 void main(){vec3 rd=normalize(vP),R=vR,M=vM,T=vT;
- if(uIn<.5){float b=dot(camB,rd),q=b*b-dot(camB,camB)+1.;if(q>0.)discard;scatter(camB,rd,1e9,8,R,M,T);}
+ if(uIn<.5){float b=dot(camB,rd),q=b*b-dot(camB,camB)+1.-18000./uR;if(q>0.)discard;scatter(camB,rd,1e9,8,R,M,T);}
  vec3 c=phase(R,M,dot(rd,aSun)); float a=1.-dot(T,vec3(.333)); c=tone(c); a=max(a,max(c.r,max(c.g,c.b))*.97);
+ if(uFog.w>0.&&uIn>.5){float e=max(dot(rd,normalize(camB)),0.),q=1.-exp(-uFog.w*700./(e*3.+.10));c=mix(c,uFog.rgb*(1.+.22*e),q);a=max(a,q);}
  gl_FragColor=vec4(c,clamp(a,0.,1.));}`;   // premultiplied
 
 // Clouds: a mesh from space, or a per-pixel ray against the cloud shell when you are close to or under it.

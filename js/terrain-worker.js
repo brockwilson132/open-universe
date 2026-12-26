@@ -77,6 +77,7 @@ function plants({ id, key, sz, i, j, la0, n, A, o }) {
 }
 onmessage = ({ data: m }) => {
   if (m.t === 'body') bodies.set(m.id, { spec: m.spec, h: makeHeight(m.spec) });
+  else if (m.t === 'region') { const B = bodies.get(m.id); if (B) { B.spec.regions.push(m.r); B.h = makeHeight(B.spec); } }   // close-up terrain that arrived later
   else if (m.t === 'drop') bodies.delete(m.id);
   else if (m.t === 'chunk') chunk(m);
   else if (m.t === 'paint') paint(m.id);

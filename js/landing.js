@@ -39,14 +39,15 @@ function clock(b, d) { const s = sunB(b), dir = (b.pole ? b.pole[3] : b.P || 1) 
 // ---------- landing
 async function hop(b, e, look, up, minT, seen) { // fly to a point above this world, going around it rather than through it
   const a = nrm(S.pB), t = nrm(e), ang = Math.acos(clamp(dot(a, t), -1, 1)), at = p => () => ({ pc: S.sys.pc, m: add(b.pos, rot(b.quat, p)) }), sgm = sub(e, S.pB), k = clamp(-dot(S.pB, sgm) / dot(sgm, sgm), 0, 1), low = len(add(S.pB, mul(sgm, k)));
-  if (ang > .002 && low < b.R + (b.atm && ang > .02 ? 3000 : 0) && low < Math.min(len(S.pB), len(e)) - .5) { const n = Math.ceil(ang / 1.05), ax = nrm(sub(t, mul(a, dot(a, t)))), r = b.R / Math.cos(Math.min(1.05, ang / n)) * 1.01 + Math.min(4000, b.R * .1); for (let i = 1; i <= Math.max(1, n - 1); i++) { const f = n === 1 ? .5 : i / n, q = nrm(add(mul(a, Math.cos(ang * f)), mul(ax, Math.sin(ang * f)))); await leg({ pc: S.pc.slice(), m: S.m.slice() }, at(mul(q, Math.max(r, n === 1 ? b.R / Math.cos(ang / 2) * 1.004 + 2500 : r))), S.sys, () => add(b.pos, rot(b.quat, mul(t, b.R))), () => rot(b.quat, q), null); } }
-  await leg({ pc: S.pc.slice(), m: S.m.slice() }, at(e), S.sys, () => add(b.pos, rot(b.quat, look)), () => rot(b.quat, up), null, minT);
+  if (ang > .002 && low < b.R + (b.atm && ang > .02 ? 3000 : 0) && low < Math.min(len(S.pB), len(e)) - .5) { const n = Math.ceil(ang / 1.05), ax = nrm(sub(t, mul(a, dot(a, t)))), r = b.R / Math.cos(Math.min(1.05, ang / n)) * 1.01 + Math.min(4000, b.R * .1); for (let i = 1; i <= Math.max(1, n - 1); i++) { const f = n === 1 ? .5 : i / n, q = nrm(add(mul(a, Math.cos(ang * f)), mul(ax, Math.sin(ang * f)))); if (!await leg({ pc: S.pc.slice(), m: S.m.slice() }, at(mul(q, Math.max(r, n === 1 ? b.R / Math.cos(ang / 2) * 1.004 + 2500 : r))), S.sys, () => add(b.pos, rot(b.quat, mul(t, b.R))), () => rot(b.quat, q), null)) return false; } }
+  return leg({ pc: S.pc.slice(), m: S.m.slice() }, at(e), S.sys, () => add(b.pos, rot(b.quat, look)), () => rot(b.quat, up), null, minT);
 }
 const vecAt = s => { const c = Math.cos(s.lat * D); return [c * Math.cos(s.lon * D), c * Math.sin(s.lon * D), Math.sin(s.lat * D)]; };
 async function light0(b, d) { // morning if there is one, else the brightest moment of the day; far north and south in winter there may be none
   if (await fixSun(b, d)) return true; const el = () => dot(d, sunB(b)); if (el() > .10) return false; const day = b.pole ? 360 / Math.abs(b.pole[3]) : b.P ? Math.abs(b.P) : b.day || 1, J = S.JD; let bj = J, be = el(); for (let i = 1; i <= 96; i++) { S.sys.time(J + day * i / 96); const e = el(); if (e > be) { be = e; bj = J + day * i / 96; } } if (be < .015) bj = J; S.JD = bj; S.sys.time(bj); return bj !== J;
 }
-async function ready(b) { if (!b.height) { say('Scanning the surface', 'land'); await waitFor(() => b.height || S.att !== b && S.tgt?.b !== b, 20); } take(b); return !!b.height && S.att === b; }
+async function ready(b) { for (let i = 0; i < 4 && !b.height; i++) { if (i) { b.far(); b.near(); } say(i ? 'Scanning the surface again' : 'Scanning the surface', 'land'); await waitFor(() => b.height || S.att !== b && S.tgt?.b !== b, 7); if (S.att !== b && S.tgt?.b !== b) break; }   // a download that stalled is asked for again
+  take(b); return !!b.height && S.att === b; }
 function take(b) { if (S.att === b || S.auto || gnd() || len(sub(S.m, b.pos)) > b.R * 6) return; const i = inv(b.quat); S.att = b; S.ride = null; S.pB = rot(i, sub(S.m, b.pos)); S.qB = i.multiply(S.q); }   // a small moon you came for counts, even close to its planet
 function refuse(b) { // why you cannot land here, or null
   if (S.ch) return ['Finish the challenge first', 'cup']; if (b && b.landable) return null;
@@ -54,15 +55,15 @@ function refuse(b) { // why you cannot land here, or null
   return ['No world close enough', 'land', 'Travel to one first'];
 }
 export async function land(at) { // at: a direction chosen by hand (water is fine then), else the spot you point at, else straight down; over water without choosing it, the nearest coast
-  if (gnd() || S.auto || L.busy) return; const tb = S.tgt?.t === 'body' && S.tgt.b; if (tb && tb.landable && tb.sys === S.sys && !S.ch) take(tb); const b = S.att, no = refuse(b); if (no) { say(...no); sound.blip(200, .3, .1, 'square'); return; } L.busy = true;
+  if (gnd()) return; if (S.auto) { say('Already flying', 'land', 'Land works once you arrive'); return; } if (L.busy && now() - L.busy < 2500) return; const tb = S.tgt?.t === 'body' && S.tgt.b; if (tb && tb.landable && tb.sys === S.sys && !S.ch) take(tb); const b = S.att, no = refuse(b); if (no) { say(...no); sound.blip(200, .3, .1, 'square'); return; } const tok = L.busy = now();
   try {
-    if (!await ready(b)) return; const d0 = nrm(S.pB), st = S.tgt?.t === 'site' && S.tgt.b === b ? vecAt(S.tgt.s) : null, there = st && len(sub(st, d0)) * b.R < 600 && len(S.pB) - b.R - b.ground(d0) < 600, sp = L.spot && L.spot.b === b && (L.pin || L.hov && !there) ? L.spot : null, ts = there && S.tgt.s.sea ? st : null, hand = Array.isArray(at) ? at : L.pin ? sp?.d : !sp && ts ? ts : null, own = hand || sp?.d; let d = own || d0, look = null; const water = wet(b, d);
+    if (!await ready(b)) { if (L.busy === tok) say('The surface did not load', 'x', 'Check the connection, then press Land again'); return; } if (L.busy !== tok) return; const d0 = nrm(S.pB), st = S.tgt?.t === 'site' && S.tgt.b === b ? vecAt(S.tgt.s) : null, there = st && len(sub(st, d0)) * b.R < 600 && len(S.pB) - b.R - b.ground(d0) < 600, sp = L.spot && L.spot.b === b && (L.pin || L.hov && !there) ? L.spot : null, ts = there && S.tgt.s.sea ? st : null, hand = Array.isArray(at) ? at : L.pin ? sp?.d : !sp && ts ? ts : null, own = hand || sp?.d; let d = own || d0, look = null; const water = wet(b, d);
     if (water && !hand) { const c = coast(b, d); if (c) { d = c.d; look = c.look; const n = nameAt(b, d, false); say('Water below. Going to the coast', 'waves', (n.n === b.n ? '' : n.n + ', ') + fmtD(c.km * 1000)); } } else if (!own) d = gentle(b, d);
     low(false);
     const dry = !wet(b, d, 2), nn = dry && !look ? normal(b, d, 5) : null; if (nn && nn.slope > 22) look = nrm(flatTo(nn.up, d));   // on a steep slope, look down the valley and not into the rock
     const f = look || nrm(len(sub(d, d0)) > 1e-4 ? flatTo(sub(d, d0), d) : flatTo(rot(S.qB, Math.abs(dot(rot(S.qB, [0, 0, -1]), d)) > .95 ? [0, 1, 0] : [0, 0, -1]), d)); if (await light0(b, d)) fromB(); clear();
-    const g = b.R + (dry ? b.ground(d) : b.sea + DECK), far = len(sub(S.pB, mul(d, g))); await hop(b, mul(d, g + 2.6), add(mul(d, g + 2), mul(f, Math.min(5000, b.R))), d, far < 400 ? 2 : 5.5); S.att = null; attach(); if (S.att !== b) return; out(!dry);
-  } finally { L.busy = false; }
+    const g = b.R + (dry ? b.ground(d) : b.sea + DECK), far = len(sub(S.pB, mul(d, g))); if (!await hop(b, mul(d, g + 2.6), add(mul(d, g + 2), mul(f, Math.min(5000, b.R))), d, far < 400 ? 2 : 5.5)) return; S.att = null; attach(); if (S.att !== b) return; out(!dry);
+  } catch (e) { console.error('landing', e); say('Landing stopped', 'x', String(e.message).slice(0, 70)); } finally { if (L.busy === tok) L.busy = 0; }
 }
 const DECK = .95;
 let raftM = null; function raft() { // a floating deck that folds out under the ship
@@ -151,9 +152,9 @@ function showSpot(dt, xr) {
 
 // ---------- flying low
 export async function low(on = !L.on) {
-  if (!on) { if (L.on) { L.on = false; S.low = false; S.cv = 0; S.wd = null; if (S.att) S.att.lead = null; for (const b of S.sys?.bodies || []) b.lead = null; } return; } if (L.on || S.auto || L.busy) return; const b = S.att, no = refuse(b); if (no) { say(...no); return; } L.busy = true;
+  if (!on) { if (L.on) { L.on = false; S.low = false; S.cv = 0; S.wd = null; if (S.att) S.att.lead = null; for (const b of S.sys?.bodies || []) b.lead = null; } return; } if (L.on || S.auto || L.busy) return; const b = S.att, no = refuse(b); if (no) { say(...no); return; } L.busy = now();
   try { if (gnd()) board(); if (!await ready(b)) return; let d = nrm(S.pB); const sp = L.spot && (L.pin || L.hov) ? L.spot : null; let a = len(S.pB) - b.R - b.ground(d); if (sp && a > 3000) d = sp.d; const cap = Math.min(700, b.R * .15);
-    if (a > 3000 || a > b.R * .4) { const [e, n] = frameOf(d); let f = nrm(flatTo(sub(d, nrm(S.pB)), d)); if (!(len(f) > .5) || !sp) f = nrm(flatTo(rot(S.qB, [0, 1, 0]), d)); if (await light0(b, d)) fromB(); clear(); const g = b.R + b.ground(d) + cap; await hop(b, mul(d, g), add(mul(d, g - cap * .2), mul(f, b.R * .02 + 3000)), d, 4); S.att = null; attach(); if (S.att !== b) return; a = cap; }
+    if (a > 3000 || a > b.R * .4) { const [e, n] = frameOf(d); let f = nrm(flatTo(sub(d, nrm(S.pB)), d)); if (!(len(f) > .5) || !sp) f = nrm(flatTo(rot(S.qB, [0, 1, 0]), d)); if (await light0(b, d)) fromB(); clear(); const g = b.R + b.ground(d) + cap; if (!await hop(b, mul(d, g), add(mul(d, g - cap * .2), mul(f, b.R * .02 + 3000)), d, 4)) return; S.att = null; attach(); if (S.att !== b) return; a = cap; }
     L.on = S.low = true; L.b = b; L.alt = clamp(a, Math.min(120, cap), cap); L.vt = Math.min(260, b.R * .03); L.v = 60; L.vz = 0; L.f = null; say('Flying low', 'low', R.xr.isPresenting ? 'Left stick: speed. Right stick: turn. Trigger: set down' : touch ? 'Stick: speed and turn. Tap the ground twice to set down' : 'W S speed, A D turn, R F height. Click the ground to set down'); sound.blip(620, .3); } finally { L.busy = false; }
 }
 const TT = [0, .25, .6, 1.1, 1.8, 2.7, 3.9, 5.4];

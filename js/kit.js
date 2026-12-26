@@ -12,7 +12,7 @@ RAMPS.battery = RAMPS.grip = RAMPS.hull = RAMPS.power = RAMPS.air;
 const LOGK = { rad: 1, press: 1, light: 1 };
 export function ramp(kind, v, out = []) { const L = RAMPS[kind] || RAMPS.air; if (LOGK[kind]) v = Math.log10(Math.max(v, 1e-9)); let i = 0; while (i < L.length - 2 && v > L[i + 1][0]) i++; const a = L[i], b = L[i + 1], t = clamp((v - a[0]) / (b[0] - a[0]), 0, 1); for (let k = 0; k < 3; k++) out[k] = a[k + 1] + (b[k + 1] - a[k + 1]) * t; return out; }
 // A key is one drawing. ?keys=a segments cut from one band, b solid keycaps, c cut glass with the icon standing inside it.
-export const STYLE = (() => { const k = new URLSearchParams(location.search).get('keys'); return k === 'a' || k === 'b' || k === 'c' ? k : 'c'; })(), SN = 'abc'.indexOf(STYLE);
+export const STYLE = (() => { const k = new URLSearchParams(location.search).get('keys'); return k === 'a' || k === 'b' || k === 'c' ? k : 'b'; })(), SN = 'abc'.indexOf(STYLE);
 const KV = `${PINU}varying vec2 p;varying vec3 N;varying vec3 E;varying float cp;attribute float part;uniform vec2 s;uniform float mg,bias,h,dn;void main(){cp=part;vec3 q=position;
 #if ST==1
  if(part>.5){vec2 e=sign(q.xy)*(s-h*.5);q.xy=q.xy*h+e;q.z*=h;}else q=vec3(q.xy*(s*2.+mg*2.),-.0015);

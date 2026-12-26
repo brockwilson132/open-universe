@@ -202,10 +202,10 @@ async function travel(t, then, free) {
 function stopTrip(quiet) { // end the trip where you are; unused fuel comes back
   const o = S.auto, p = S.trip; S.trip = null; if (o) { S.auto = null; S.v = S.cv = 0; S.fadeT = 0; S.rate = o.rate; attach(); o.stop?.(false); } if (!p && !o) return; if (p?.cost) { P.fuel = Math.min(PL.TANK[PL.lv(P, 'tank')], P.fuel + Math.floor(p.cost * (1 - Math.max(p.f, o ? ease(clamp(o.t, 0, 1)) : 0)))); persist(); } if (!quiet) { say('Trip stopped', 'x'); sound.blip(300, .2); }
 }
-function leg(A, end, ts, lookAt, up, d0, minT = 0, trip = null) { // resolves true on arrival, false when a trip is stopped. Without a trip it only resolves on arrival.
+function leg(A, end, ts, lookAt, up, d0, minT = 0, trip = null) { // resolves true on arrival, false when a trip is stopped. Every caller must check it: a landing that never ended used to block all later ones.
   if (S.auto || !trip) stopTrip(true); if (!trip) S.trip = { t: { k: 'leg' }, cost: 0, f: 0, stop: () => stopTrip() }; const own = S.trip;
   return new Promise(res => { const e = end(), u = typeof up === 'function' ? up : () => up || rot(S.q, [0, 1, 0]), o = WARP.plan(A, e, ts), L = o.len; S.ref = reference(); const a = clamp(S.ref * .4, 4, 1e30), b = clamp(len(sub(e.m, lookAt())) || (len(e.m) || L * .1), 5, 1e30) * .5; const T = Math.max(minT, clamp((3.4 + .55 * Math.max(0, Math.log10(L / a + 1)) + .5 * Math.max(0, Math.log10(L / b + 1))) / WARP.pull() ** .6, 3, 15));
-    S.ride = null; S.auto = Object.assign(o, { end, ts, from: S.sys, lookAt, u, L, a, b, T, t: 0, res: () => { if (S.trip === own && !trip) S.trip = null; res(true); }, stop: trip ? res : null, q0: S.q.clone(), rate: S.rate, sw: false }); S.rate = Math.min(S.rate, 60); if (R.xr.isPresenting) { S.auto.wait = .35; S.fadeT = 1; } });
+    S.ride = null; S.auto = Object.assign(o, { end, ts, from: S.sys, lookAt, u, L, a, b, T, t: 0, res: () => { if (S.trip === own && !trip) S.trip = null; res(true); }, stop: res, q0: S.q.clone(), rate: S.rate, sw: false }); S.rate = Math.min(S.rate, 60); if (R.xr.isPresenting) { S.auto.wait = .35; S.fadeT = 1; } });
 }
 const waitFor = (f, s) => new Promise(r => { const t0 = performance.now(), k = () => f() || performance.now() - t0 > s * 1000 ? r() : setTimeout(k, 60); k(); });
 const ease = t => t * t * (3 - 2 * t);
@@ -217,7 +217,7 @@ function autoStep(dt) {
   moveTo(w.pc.slice(), m);
   const tgtLook = add(mul(sub(e.pc, S.pc), PC), sub(o.lookAt(), S.m)); if (len(tgtLook) > 1) { const lk = WARP.look(o, w, nrm(tgtLook)), q = lookQ(lk.d, lk.hid ? lk.up : o.u()); if (R.xr.isPresenting) { if (!o.set) { S.q.copy(q); o.set = 1; } else if (!lk.hid && !o.same && (o.blink || S.q.angleTo(q) > .6)) { o.blink = 1; S.fadeT = 1; if (S.fade > .95) { S.q.copy(q); o.blink = 0; S.fadeT = 0; } } else if (S.q.angleTo(q) > .5) S.q.rotateTowards(q, dt * .25); } else { const f = smooth(clamp(o.t * o.T / 1.6, 0, 1)); if (f < 1) S.q.copy(o.q0).slerp(q, f); else S.q.slerp(q, 1 - Math.exp(-dt * 3.2)); } }
   const c = w.c && !w.c.sun && len(r) < w.c.R * 6 ? w.c : null; S.att = c; if (c) { const i = inv(c.quat); S.pB = rot(i, sub(S.m, c.pos)); S.qB = i.multiply(S.q); }   // stay tied to the world you leave or reach, so its sky and height stay right
-  if (o.t >= 1) { S.auto = null; S.v = S.cv = 0; S.rate = o.rate; if (o.blink) S.fadeT = 0; if (S.fly) S.fly = 0; attach(); o.res(); sound.blip(700, .3); }
+  if (!(o.t < 1)) { S.auto = null; S.v = S.cv = 0; S.rate = o.rate; if (o.blink) S.fadeT = 0; if (S.fly) S.fly = 0; attach(); o.res(); sound.blip(700, .3); }
 }
 
 // ---------- body frame

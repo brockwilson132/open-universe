@@ -1,5 +1,6 @@
 // Choosing where to land, landing, flying low, standing on water, and what grows around you on Earth.
 import * as THREE from 'three';
+import { sfx } from './sfx.js';
 import { S, MP, T, P, R, tags, rig, cam, menu, shipX, rover, set, put, sol, $, ctr, beam, cast, mdir, cv, phone, gnd, board, leg, attach, fromB, fixSun, waitFor, travel, pickT, say, sound, buzz, visit, dashP, level, craft, toggleRover, career, nrm, len, add, sub, mul, dot, rot, inv, clamp, lookQ, AU, RS } from './main.js';
 import { Body, pool, wave, basisQuat, tex, light, detail } from './bodies.js';
 import { nameAt as region0, SHAPES } from './places.js';
@@ -106,7 +107,7 @@ pick.raycast = (rc, outL) => {
 export const hits = () => usable() ? [pick] : [];
 let ptr = null, touch = false;
 function choose() { // the trigger, a click or a tap on the ground
-  const b = S.att, c = L.cand; if (!c || !c.h || c.b !== b) return; const t = S.tgt, other = t && t.b !== b && len(S.pB) > b.R * 1.02; sound.blip(740); buzz(.3, 25);
+  const b = S.att, c = L.cand; if (!c || !c.h || c.b !== b) return; const t = S.tgt, other = t && t.b !== b && len(S.pB) > b.R * 1.02; sfx('mark'); buzz(.3, 25);
   if (touch || other) { const s = L.spot, close = L.pin && s && s.b === b && Math.acos(clamp(dot(s.d, c.h.d), -1, 1)) * b.R < s.r * 2.2; if (close && !other) { land(s.d); return; } if (other) pickT(T.body(b), 1); aim(c.h.d); L.pin = true; return; }
   aim(c.h.d); land(c.h.d);
 }
@@ -143,7 +144,7 @@ function showSpot(dt, xr) {
   if (!s.at || now() - s.at > 250 || s.n === null) { s.at = now(); s.n = nameAt(s.b, s.d, s.wet); const c = clock(s.b, s.d), parts = [];
     if (s.wet) parts.push('icon:waves', 'Water'); else { parts.push('icon:peak', ...spl(fmtD(Math.round(Math.abs(s.h))).replace(/^/, s.h < -.5 ? '-' : '')), 'icon:slope', { t: String(Math.round(s.slope)), f: 'd', c: s.slope > 38 ? RD : undefined }, un('°', 1.1)); }
     parts.push('icon:' + (c.day ? 'sun' : 'moon'), dn(c.t), un(c.ap)); if (s.n.near) parts.push('icon:mark', { t: s.n.near[0], w: 600 }, dn(n3(s.n.near[1], 2)), un('km')); write(s.n.n, parts); }
-  const v = rot(inv(S.q), rot(s.b.quat, sub(s.C || mul(s.d, s.b.R), S.pB))), t = len(v), u = mul(v, 1 / t), port = !xr && innerWidth < innerHeight, G = 9, hz = xr ? 34 : Math.atan(Math.tan(cam.fov * D / 2) * cam.aspect) / D, wd = tag.w || 3, h = Math.min(G * Math.tan((xr ? 5.4 : port ? 11 : 12) * D), G * Math.tan(hz * .94 * D) * 2 / wd);
+  const v = rot(inv(S.q), rot(s.b.quat, sub(s.C || mul(s.d, s.b.R), S.pB))), t = len(v), u = mul(v, 1 / t), port = !xr && innerWidth < innerHeight, G = 9, hz = xr ? 34 : Math.atan(Math.tan(cam.fov * D / 2) * cam.aspect) / D, wd = tag.w || 3, h = Math.min(G * Math.tan((xr ? 6.2 : port ? 11 : 12) * D), G * Math.tan(hz * .94 * D) * 2 / wd);
   // above the ring, or below it where the view ends
   const rr = G * Math.min(.35, s.r / t) * 1.25 + h * .10, by = u[1] / Math.max(.2, -u[2]) > .30 && !xr ? -rr - h : rr; let x = 0; if (!xr) { const lim = Math.tan(hz * D) * G, px = v[0] / -v[2] * G, e = Math.max(0, lim - h * wd / 2 - .15); x = clamp(px, -e, e) - px; } tag.scale.set(h, h, 1); if (xr) { tag.position.set(...mul(u, G)); tag.quaternion.setFromRotationMatrix(FM.lookAt(cam.position, tag.position, FU)); tag.translateY(by); } else { tag.quaternion.copy(cam.quaternion); tag.position.set(...mul(u, G)); tag.translateX(x); tag.translateY(by); } tag.visible = true;
 }

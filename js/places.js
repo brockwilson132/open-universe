@@ -412,7 +412,7 @@ Caspian Sea|42|50.5|500
 Red Sea|21|38|650
 Persian Gulf|27|51|400
 Arabian Sea|15|65|900
-Bay of Bengal|14|88|850
+Bay of Bengal|15|88.5|980
 Andaman Sea|10|96|420
 South China Sea|14|113.5|1050
 Gulf of Thailand|10|102|300
@@ -557,7 +557,7 @@ const best = (L, d, km) => { let r = null, s = 1e9; for (const q of L) { const a
 export function nameAt(b, d, wet) {
   const km = b.R / 1000, la = Math.asin(Math.max(-1, Math.min(1, d[2]))) / D, lo = Math.atan2(d[1], d[0]) / D, grid = Math.abs(la).toFixed(1) + '° ' + (la < 0 ? 'S' : 'N') + '  ' + Math.abs(lo).toFixed(1) + '° ' + (lo < 0 ? 'W' : 'E');
   if (!b.sys?.sol) return { n: b.n, near: null, grid };
-  if (b.n === 'Earth') { let t = null, s = 1e9; for (const q of TOWNS) { const a = ang(q[1], q[2], d) * km; if (a < s) { s = a; t = q[0]; } } const r = best(wet ? SEAS : LANDS, d, km); const n = !wet && s < 70 ? t : r || (wet ? 'Open water' : s < 400 ? 'Near ' + t : grid); return { n, near: s < 1500 && n !== t && (r || wet || s >= 400) ? [t, s] : null, grid }; }
+  if (b.n === 'Earth') { let t = null, s = 1e9; for (const q of TOWNS) { const a = ang(q[1], q[2], d) * km; if (a < s) { s = a; t = q[0]; } } const r = best(wet ? SEAS : LANDS, d, km); const n = !wet && s < 70 ? t : r || (s < 500 ? 'Near ' + t : wet ? 'Open water' : grid); return { n, near: s < 1500 && n !== t && (r || s >= 500) ? [t, s] : null, grid }; }
   return { n: OTHER[b.n] && best(OTHER[b.n], d, km) || grid, near: null, grid };
 }
 // Shapes the global elevation map is too coarse to hold: real summit heights, and valleys that follow the real course of the water. The walls in between are imagined.

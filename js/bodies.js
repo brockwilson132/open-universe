@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeHeight, loadHgz } from './terrain.js';
 import * as S from './shaders.js';
+import { SHAPES } from './places.js';
 import { skyUniforms } from './sky.js';
 import { BODIES, AU, PC, G, D, ME, RE, MJ, RJ, RS, MS, jd, planetPos, moonPos, orbit, ecl2eq, dirRD } from './solar.js';
 
@@ -84,7 +85,7 @@ export class Body {
   uniforms() {
     const a = this.atm, R = this.R;
     return {
-      cOff: { value: new V3() }, camB: { value: new V3(3, 0, 0) }, uR: { value: R }, toB: { value: new THREE.Matrix3() }, map: { value: flat }, hmap: { value: flatH }, night: { value: flat }, det: { value: detail },
+      uBio: { value: new THREE.Vector4(this.real && this.n === 'Earth' ? 1 : 0, 0, 0, 0) }, uLand: { value: new V3(.1, .1, .06) }, cOff: { value: new V3() }, camB: { value: new V3(3, 0, 0) }, uR: { value: R }, toB: { value: new THREE.Matrix3() }, map: { value: flat }, hmap: { value: flatH }, night: { value: flat }, det: { value: detail },
       tint: { value: new V3(...(this.tint || [1, 1, 1])) }, uK: { value: new THREE.Vector4(this.sea ?? 0, 2 * Math.PI * R / 2048, 1, this.sea !== undefined ? 1 : 0) }, uNight: { value: 0 }, uGas: { value: this.kind === 'gas' ? 1 : 0 }, uTime: { value: 0 },
       ...light, mA: { value: tex(this.kind === 'ice' ? 'm_ice' : 'm_regolith') }, mB: { value: tex('m_rock') }, mC: { value: tex('m_sand') }, uMat: { value: new THREE.Vector4(a && !a.thin && this.kind === 'rock' ? .52 : 0, this.kind === 'ice' ? .8 : 1, Q.steps, this.kind === 'ice' ? 1 : 0) }, shine: { value: new THREE.Vector4(0, 0, 1, 0) }, upB: { value: new V3(0, 0, 1) }, uGlow: { value: this.glow || 0 }, uFace: { value: 0 }, ringS: { value: new THREE.Vector4(...(this.rings ? [this.rings.a * 1e3 / R, this.rings.b * 1e3 / R, 0, this.rings.op] : [0, 0, 0, 0])) },
       aSun: { value: new V3(1, 0, 0) }, sunCol: { value: new V3(1, 1, 1) }, aOn: { value: a ? 1 : 0 }, uIn: { value: 0 }, ...skyUniforms(),
@@ -107,18 +108,19 @@ export class Body {
   }
   // Close in: full maps, elevation and streamed terrain
   async near() {
-    if (this.ready) return; this.ready = 1; const u = this.u;
-    if (this.tex) { const big = TL.load('tex/' + this.tex + '.jpg', t => { u.map.value = t; }); big.wrapS = THREE.RepeatWrapping; big.anisotropy = aniso; this.big = big; }
+    if (this.ready) return; this.ready = 1; const u = this.u, tk = this.tk = (this.tk || 0) + 1, old = () => this.tk !== tk; Body.used = [this, ...Body.used.filter(b => b !== this)];
+    if (this.tex) { const big = TL.load('tex/' + this.tex + '.jpg', t => { if (old()) t.dispose(); else u.map.value = t; }); big.wrapS = THREE.RepeatWrapping; big.anisotropy = aniso; this.big = big; }
     if (this.night) { u.night.value = tex(this.night); u.uNight.value = 1; }
-    const spec = { R: this.R, kind: this.kind, seed: this.seed ?? seedOf(this.n) % 9973, amp: this.amp ?? Math.min(9000, this.R * .003), sea: this.sea, rough: this.rough, crater: this.crater, T: this.T, pal: this.pal || [0x555555, 0x888888], shoal: this.shoal, deep: this.deep, snow: this.snow, bands: this.bands, regions: [] };
+    const spec = { R: this.R, kind: this.kind, seed: this.seed ?? seedOf(this.n) % 9973, amp: this.amp ?? Math.min(9000, this.R * .003), sea: this.sea, rough: this.rough, crater: this.crater, T: this.T, pal: this.pal || [0x555555, 0x888888], shoal: this.shoal, deep: this.deep, snow: this.snow, bands: this.bands, regions: [], shapes: this.real ? SHAPES[this.n] : undefined };
     try {
-      if (this.dem) spec.map = await loadHgz('data/h_' + this.dem + '.hgz', 2048, 1024);
+      if (this.dem) spec.map = await loadHgz(this.demAt || 'data/h_' + this.dem + '.hgz', 2048, 1024);
+      if (this.rugged) spec.ruf = new Uint8Array(await (await fetch(this.rugged)).arrayBuffer());
       for (const r of this.regions || []) { const m = await loadHgz('data/' + r.f + '.hgz', r.W, r.H); spec.regions.push({ ...r, data: m.data }); }
     } catch (e) { console.warn('elevation', this.n, e.message); }
-    this.spec = spec; this.height = makeHeight(spec); pool.all({ t: 'body', id: this.id, spec });
+    if (old()) return; this.spec = spec; this.height = makeHeight(spec); pool.all({ t: 'body', id: this.id, spec });
     if (spec.map) this.setH(spec.map.W, spec.map.H, spec.map.data);
     else pool.run({ t: 'paint', id: this.id }, 'maps', m => {
-      if (!this.u) return; this.setH(m.W, m.H, m.ht);
+      if (!this.u || old() || !m.col) return; this.setH(m.W, m.H, m.ht);
       if (!this.tex) { const f = new Uint8Array(m.col.length), w = m.W * 4; for (let y = 0; y < m.H; y++) f.set(m.col.subarray(y * w, y * w + w), (m.H - 1 - y) * w); const t = new THREE.DataTexture(f, m.W, m.H); t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; u.map.value = t; this.big = t; }
     });
     this.ready = 2;
@@ -131,13 +133,12 @@ export class Body {
   ground(d) { if (!this.height) return 0; const h = this.height(d[0], d[1], d[2], 2); return this.sea !== undefined ? Math.max(h, this.sea) : h; }
   // cam: camera position in this body's own rotating frame, metres from its centre
   update(cam, dist, sunB, sunCol, rel, t) {
-    const R = this.R, px = R / dist; if (px < 2.5e-4 && !this.star) { this.group.visible = false; return; }
+    const R = this.R, px = R / dist, reach = this.kind === 'lump' ? 90 : 9; this.dn = dist / (R * reach * 1.6); if (px < 2.5e-4 && !this.star) { this.group.visible = false; return; }
     this.show(); this.group.visible = true; const u = this.u, l = Math.hypot(...cam), alt = l - R;
     this.group.position.set(...rel); this.group.quaternion.copy(this.quat);
     const fz = 1 / (1 - (this.flat || 0)); u.camB.value.set(cam[0] / R, cam[1] / R, cam[2] / R * fz); u.toB.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(this.quat.clone().invert()).premultiply(new THREE.Matrix4().makeScale(1, 1, fz)));  // squashed planets are treated as spheres in stretched space
     u.aSun.value.copy(sunB); u.sunCol.value.copy(sunCol); u.uTime.value = t;
-    const reach = this.kind === 'lump' ? 90 : 9;
-    if (dist < R * reach * 1.6) this.near();
+    if (this.dn < 1) this.near();
     let ok = false;
     if (this.ready === 2 && dist < R * reach) { this.lod ??= new Lod(this); const iq = this.quat.clone().invert(); ok = this.lod.update(cam, l, new V3(...view.d).applyQuaternion(iq), view.half); }
     else if (this.lod && dist > R * reach * 1.4) { this.lod.dispose(); this.lod = null; }
@@ -151,11 +152,14 @@ export class Body {
       if (close) { this.cloud.geometry = DOME; this.cloud.position.set(...cam); this.cloud.scale.setScalar(R * 1.2); this.cloud.quaternion.setFromUnitVectors(new V3(0, 0, 1), new V3(...cam).normalize()); } else { this.cloud.geometry = SPH; this.cloud.position.set(0, 0, 0); this.cloud.quaternion.identity(); this.cloud.scale.setScalar(R + this.cloudH); } }
   }
   far() { // free the heavy parts
-    this.lod?.dispose(); this.lod = null; this.group.visible = false;
-    if (this.ready) { pool.all({ t: 'drop', id: this.id }); this.big?.dispose(); this.ht?.dispose(); this.ready = 0; this.height = null; this.spec = null; this.big = this.ht = null; if (this.u) { this.u.map.value = this.tex ? tex(this.tex + '_s') : flat; this.u.hmap.value = flatH; } }
+    this.lod?.dispose(); this.lod = null; this.group.visible = false; Body.used = Body.used.filter(b => b !== this);
+    if (this.ready) { this.tk++; pool.all({ t: 'drop', id: this.id }); this.big?.dispose(); this.ht?.dispose(); this.ready = 0; this.height = null; this.spec = null; this.big = this.ht = null; if (this.night) dropTex(this.night); if (this.clouds) texCache.get(this.clouds)?.dispose(); if (this.u) { this.u.map.value = this.tex ? tex(this.tex + '_s') : flat; this.u.hmap.value = flatH; this.u.night.value = flat; this.u.uNight.value = 0; } }
   }
+  static used = [];   // worlds with full maps, latest first
+  static tidy(keep) { let n = 0; for (const b of Body.used.slice()) { if (b === keep || b.dn < 1.25) { n++; continue; } if (++n > 2) b.far(); } }   // full maps are about 45 MB each on the graphics chip: keep the last two worlds
 }
 
+export const wave = (p, t, a = [.22, .18, .10, .05]) => { let h = 0; for (let i = 0; i < 4; i++) { const k = S.WAVES[i]; h += Math.sin((p[0] % 8192) * k[0] + (p[1] % 8192) * k[1] + (p[2] % 8192) * k[2] + t * [1.08, 1.24, 1.5, 1.81][i]) * a[i]; } return h; };   // height of the sea at p, as the ground shader moves it
 export const view = { d: [0, 0, -1], half: 1 };   // where the player is looking, set every frame
 // ---------- quadtree terrain
 let IDX; function index(n) {
@@ -175,7 +179,7 @@ class Lod {
   }
   req(n, pr) { if (n.st === 0) this.want.push([pr, n]); }
   make(n, m) {
-    if (!this.b.lod || this.b.lod !== this) return;
+    if (!this.b.lod || this.b.lod !== this) return; if (!m.pos) { n.st = 0; return; }
     const g = new THREE.BufferGeometry(), A = THREE.BufferAttribute; g.setAttribute('position', new A(m.pos, 3)); g.setAttribute('normal', new A(m.nrm, 3)); g.setAttribute('ex', new A(m.ex, 4)); g.setIndex(index(Q.grid));
     g.boundingSphere = new THREE.Sphere(new V3(), n.size * .95 + (m.hi - m.lo) * .6 + 5);
     const me = new THREE.Mesh(g, this.b.mat), off = new V3(m.C[0] % 8192, m.C[1] % 8192, m.C[2] % 8192), u = this.b.u, face = n.f >> 1; me.visible = false; me.layers.enable(3); me.layers.enable(4);
@@ -185,13 +189,14 @@ class Lod {
   update(cam, l, vd, fov) {
     this.tick++; this.want.length = 0; const near = this.near = []; const { b } = this, R = b.R, show = this.show = [];
     const cd = [cam[0] / l, cam[1] / l, cam[2] / l], minSize = 1.1 * Q.grid, hAng = Math.acos(Math.min(1, R * .992 / Math.max(l, R))) + (b.kind === 'lump' ? .8 : .12);
+    const lead = b.lead, slow = lead ? lead.v * .35 : 0;   // flying low and fast: load what is ahead, skip detail you would pass in a blink
     const walk = n => {
       const dot = n.d[0] * cd[0] + n.d[1] * cd[1] + n.d[2] * cd[2], ang = Math.acos(Math.min(1, dot)), half = n.size / R * .75;
       const hid = n.lv > 0 && ang - half > hAng;
-      const r = R + n.h, dist = Math.max(0, Math.hypot(cam[0] - n.d[0] * r, cam[1] - n.d[1] * r, cam[2] - n.d[2] * r) - n.size * .55);
-      if (!hid && dist < n.size * Q.split && n.size > minSize && n.lv < 21) {
+      const r = R + n.h, dist = Math.max(0, Math.hypot(cam[0] - n.d[0] * r, cam[1] - n.d[1] * r, cam[2] - n.d[2] * r) - n.size * .55), ld = lead ? Math.max(0, Math.hypot(lead.p[0] - n.d[0] * r, lead.p[1] - n.d[1] * r, lead.p[2] - n.d[2] * r) - n.size * .55) * 1.25 : 1e30;
+      if (!hid && Math.min(dist, ld) < n.size * Q.split && n.size > minSize + slow && n.lv < 21) {
         const c = [0, 1, 2, 3].map(q => this.node(n.f, n.lv + 1, n.i * 2 + (q & 1), n.j * 2 + (q >> 1)));
-        for (const q of c) { q.h = q.st === 2 ? q.h : n.h; this.req(q, q.lv * 4 + dist / n.size); }
+        for (const q of c) { q.h = q.st === 2 ? q.h : n.h; this.req(q, q.lv * 4 + Math.min(dist, ld) / n.size); }
         if (c.every(q => q.st === 2)) { c.forEach(walk); return; }
       }
       if (hid) return; const x = n.d[0] * r - cam[0], y = n.d[1] * r - cam[1], z = n.d[2] * r - cam[2], q = Math.hypot(x, y, z), br = n.size * .8 + 20; if (q < 4e4) near.push(n);

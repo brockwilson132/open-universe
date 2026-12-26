@@ -67,12 +67,27 @@ export function makeHeight(spec) {
     if (map) g.base = sampleMap(map, lo, la);
   }
   if (kind === 'gas') return () => 0;
+  // Known summits, valleys along real water courses and dune fields (places.js SHAPES), and how rugged each region is
+  const SH = spec.shapes, ruf = spec.ruf, K = R / 1000, dirD = (a, o) => { a *= D2R; o *= D2R; return [Math.cos(a) * Math.cos(o), Math.cos(a) * Math.sin(o), Math.sin(a)]; }, disc = (la, lo, km, w = 1) => ({ n: dirD(la, lo), km, c: Math.cos(Math.min(3, km * w / K)) }), rag = (q, x, y, z) => { const k = K / q.km, a = noise(x * k * 2.2, y * k * 2.2, z * k * 2.2, seed + 431), b = noise(x * k * 7, y * k * 7, z * k * 7, seed + 432); return a * .30 + b * .10; };
+  const peaks = (SH?.peaks || []).map(q => ({ ...disc(q[0], q[1], q[3], 1.3), up: q[2] - (map ? Math.max(0, sampleMap(map, q[1] * D2R, q[0] * D2R)) : 0), el: q[2], isle: !!map && sampleMap(map, q[1] * D2R, q[0] * D2R) < 0 })), dunes = (SH?.dunes || []).map(q => ({ ...disc(q[0], q[1], q[2]), h: q[3], L: 260 + q[3] * 6 })), flats = (SH?.flats || []).map(q => ({ ...disc(q[0], q[1], q[3], 1.3), r: q[2], up: q[4] || 0, k: q[5] || 4 }));
+  const cuts = (SH?.cuts || []).map(q => { const p = q.p.map(v => dirD(v[0], v[1])), m = [0, 0, 0]; for (const v of p) for (let i = 0; i < 3; i++) m[i] += v[i]; const l = Math.hypot(...m); for (let i = 0; i < 3; i++) m[i] /= l; let c = 1; for (const v of p) c = Math.min(c, v[0] * m[0] + v[1] * m[1] + v[2] * m[2]); return { ...q, v: p, n: m, c: Math.cos(Math.acos(Math.min(1, c)) + (q.w + q.s) * 1.5 / K) }; });
+  const rough01 = (la, lo) => { const W = 512, H = 256, u = (lo / 6.283185307 + .5) * W - .5, v = Math.min(H - 1.001, Math.max(0, (.5 - la / Math.PI) * H - .5)), x = Math.floor(u), y = Math.floor(v), a = u - x, b = v - y, X = (x + W) % W, X1 = (x + 1 + W) % W, i = y * W, j = i + W; return ((ruf[i + X] * (1 - a) + ruf[i + X1] * a) * (1 - b) + (ruf[j + X] * (1 - a) + ruf[j + X1] * a) * b) / 255; };
   // Returns metres above the reference radius. minL = smallest wavelength (m) worth adding.
   return function height(x, y, z, minL = 2) {
-    let h = 0, detail = 1, L0 = R * .9;
+    let h = 0, detail = 1, L0 = R * .9, rg = 1, still = 1;
     if (map) {
       const lat = Math.asin(Math.max(-1, Math.min(1, z))), lon = Math.atan2(y, x);
       h = sampleMap(map, lon, lat); L0 = px * 1.4;
+      if (ruf) { rg = rough01(lat, lon); const am = 1 - Math.max(0, Math.abs(h) - 300) / 600; if (am > 0 && Math.abs(lat) < 1.4) { // ragged coasts instead of map squares
+        let a = 0, b = 0, w = am * 9 / K; for (const L of [48, 15, 5, 1.6]) { if (L * 1000 < minL) break; const k = K / L; a += noise(x * k, y * k, z * k, seed + 421) * w; b += noise(x * k, y * k, z * k, seed + 422) * w; w *= .42; } h = sampleMap(map, lon + a / Math.cos(lat), lat + b); } }
+      if (SH) {
+        for (const q of flats) { const c = x * q.n[0] + y * q.n[1] + z * q.n[2]; if (c > q.c) { let r = 1 - Math.sqrt(Math.max(0, 2 - 2 * c)) * K / q.km; if (r > 0) rg += (q.r - rg) * Math.min(1, r * 3); if (q.up && (r += rag(q, x, y, z)) > 0) h = Math.max(h, q.up * Math.min(1, r * q.k)); } }
+        for (const q of peaks) { const c = x * q.n[0] + y * q.n[1] + z * q.n[2]; if (c > q.c) { let r = 1 - Math.sqrt(Math.max(0, 2 - 2 * c)) * K / q.km; if (q.isle) r += rag(q, x, y, z) * Math.min(1, (1 - r) * 3); if (r > 0) { if (q.isle) h = Math.max(h, q.el * r ** 1.2 - 12 * (1 - r)); else h += q.up * r ** 1.6; still -= .85 * r ** 8; } } }
+        for (const q of cuts) { const c = x * q.n[0] + y * q.n[1] + z * q.n[2]; if (c <= q.c || h <= q.f) continue; let m = 1e9;
+          for (let i = 1; i < q.v.length; i++) { const a = q.v[i - 1], b = q.v[i], ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2], px = x - a[0], py = y - a[1], pz = z - a[2]; let t = (px * ex + py * ey + pz * ez) / (ex * ex + ey * ey + ez * ez); t = t < 0 ? 0 : t > 1 ? 1 : t; const d = (px - ex * t) ** 2 + (py - ey * t) ** 2 + (pz - ez * t) ** 2; if (d < m) m = d; }
+          m = Math.sqrt(m) * K; if (m > (q.w + q.s) * 1.5) continue; const n1 = noise(x * K / (q.s * .8), y * K / (q.s * .8), z * K / (q.s * .8), seed + 401), n2 = noise(x * K / (q.w * 2.2), y * K / (q.w * 2.2), z * K / (q.w * 2.2), seed + 402);
+          let t = (m * (1 + n1 * .55) - q.w * (1 + n2 * .35)) / q.s; if (t >= 1) continue; if (t < 0) t = 0; if (q.step) { const a = t * 6, b = Math.floor(a), f = Math.max(0, (a - b - .5) * 2); t = (b + f * f * (3 - 2 * f)) / 6; } else t = t * t * (3 - 2 * t); h = q.f + (h - q.f) * t; if (t < .02) rg *= .2; else rg = Math.max(rg, .85); }
+      }
     } else if (kind === 'lump') {
       h = R * (.2 * fbm(x * 1.3 + 7, y * 1.3, z * 1.3, seed, 4) - .06 * Math.abs(fbm(x * 3, y * 3, z * 3, seed + 9, 3))); L0 = R * .3;
     } else {
@@ -105,10 +120,11 @@ export function makeHeight(spec) {
     const X = x * R, Y = y * R, Z = z * R;
     let sum = 0;
     while (L > minL) {
-      const k = 1 / L, a = L * (L > 3000 ? .030 : L > 300 ? .042 : L > 30 ? .036 : .026) * rough;
+      const k = 1 / L, a = L * (L > 3000 ? .030 : L > 300 ? .042 : L > 30 ? .036 : .026) * rough * (rg >= 1 ? 1 : L > 300 ? .06 + .94 * rg : L > 30 ? .22 + .78 * rg : .5 + .5 * rg);
       sum += a * noise(X * k, Y * k, Z * k, s++); L *= .47;
     }
-    h += sum * mask * detail * wet;
+    h += sum * mask * detail * wet * still;
+    if (SH) for (const q of dunes) { const c = x * q.n[0] + y * q.n[1] + z * q.n[2]; if (c <= q.c || minL > q.L) continue; const r = Math.min(1, (1 - Math.sqrt(Math.max(0, 2 - 2 * c)) * K / q.km) * 4), k = 1 / q.L, w = noise(X * k * .3, Y * k * .3, Z * k * .3, seed + 411), a = noise(X * k + w, Y * k, Z * k * .6 + w, seed + 412), b = noise(X * k * 3.1, Y * k * 3.1, Z * k * 2.2, seed + 413); h += q.h * r * wet * (Math.max(0, 1 - Math.abs(a) * 2.3) ** 1.5 * .85 + Math.max(0, 1 - Math.abs(b) * 2.6) ** 1.5 * .12); }
     if (cr > 0) {
       let c = Math.min(L0 * 2.2, R * .35), q = 0, i = 0;
       while (c > minL * 3 && c > 14 && i < 7) { const k = 1 / c; q += c * craters(X * k, Y * k, Z * k, seed + 300 + i, Math.min(.75, cr * (.5 + i * .06))); c *= .27; i++; }

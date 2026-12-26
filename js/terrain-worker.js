@@ -4,7 +4,7 @@ const bodies = new Map();
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, mix = (a, b, t) => a + (b - a) * t;
 
 function chunk({ id, key, f, lv, i, j, n }) {
-  const B = bodies.get(id); if (!B) return;
+  const B = bodies.get(id); if (!B) { postMessage({ t: 'chunk', id, key }); return; }   // always answer, or the queue fills up
   const { R, sea } = B.spec, h = B.h, s = 2 / (1 << lv), u0 = -1 + i * s, v0 = -1 + j * s, st = s / n;
   const d = [0, 0, 0], m = n + 3, minL = Math.max(1.6, R * st * .9);
   const P = new Float64Array(m * m * 3), Hs = new Float32Array(m * m);
@@ -39,6 +39,7 @@ function chunk({ id, key, f, lv, i, j, n }) {
 function rgb(h) { return [h >> 16 & 255, h >> 8 & 255, h & 255]; }
 function ramp(st, t) { t = clamp(t, 0, 1) * (st.length - 1); const i = Math.min(st.length - 2, Math.floor(t)), k = t - i, a = st[i], b = st[i + 1]; return [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)]; }
 function paint(id) {
+  if (!bodies.has(id)) { postMessage({ t: 'maps', id }); return; }
   const { spec, h } = bodies.get(id), { kind, seed, sea, amp, T = 250, pal } = spec, W = 1024, H = 512;
   const col = new Uint8Array(W * H * 4), ht = new Float32Array(W * H), P = pal.map(rgb), R = spec.R;
   for (let y = 0, o = 0; y < H; y++) {
@@ -61,9 +62,23 @@ function paint(id) {
   }
   postMessage({ t: 'maps', id, W, H, col, ht }, [col.buffer, ht.buffer]);
 }
+// One patch of grass, bushes or trees. Each plant: x, y, z from the anchor, size, picture, turn, width, order (for thinning).
+function plants({ id, key, sz, i, j, la0, n, A, o }) {
+  const B = bodies.get(id), out = new Float32Array(n * 8); if (!B) { postMessage({ t: 'plants', id, key }); return; }
+  const { R, sea } = B.spec, h = B.h; let s = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ sz * 83492791; const r = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, big = sz > 10;
+  for (let k = 0; k < n; k++) {
+    const la = (i + r()) * sz / R, lo = (j + r()) * sz / (R * Math.cos(la0)), q = r(), a = r() * 6.283, z = r(), ord = r(), pick = r(), cl = Math.cos(la), d = [cl * Math.cos(lo), cl * Math.sin(lo), Math.sin(la)];
+    const patch = .5 + .5 * noise(d[0] * R / (big ? 90 : 14), d[1] * R / (big ? 90 : 14), d[2] * R / (big ? 90 : 14), 901), dn = big ? o.tree * (patch > .42 ? 1 : .25) + o.bush * .5 : o.grass * (.35 + patch); if (q > dn) continue;
+    const g = h(d[0], d[1], d[2], 2); if (sea !== undefined && g < sea + (big ? 3 : 1.6) || g > o.line + (big ? -500 : 100)) continue; const e = 1.5 / R, g2 = h(d[0] - Math.sin(lo) * e, d[1] + Math.cos(lo) * e, d[2], 2), g3 = h(d[0] - Math.sin(la) * Math.cos(lo) * e, d[1] - Math.sin(la) * Math.sin(lo) * e, d[2] + cl * e, 2), sl = Math.hypot(g2 - g, g3 - g) / 1.5; if (sl > (big ? .75 : .6)) continue;
+    let c, H, w; if (!big) { c = o.dry > pick ? 5 : 4; H = .22 + .34 * z * z + .12 * patch; w = 1.5; } else if (q < o.tree * (patch > .42 ? 1 : .25)) { if (pick < o.con) { c = 0; H = 7 + 13 * z; w = .5; } else if (pick < o.con + o.palm) { c = 2; H = 7 + 8 * z; w = .85; } else { c = 1; H = 5 + 11 * z; w = .95; } } else { c = o.dry > pick ? 6 : 3; H = 1.15 + 1.1 * z; w = 1.35; }
+    const y = R + g - H * .015 - sl * w * H * (big ? .06 : .25), p = k * 8; out[p] = d[0] * y - A[0]; out[p + 1] = d[1] * y - A[1]; out[p + 2] = d[2] * y - A[2]; out[p + 3] = H; out[p + 4] = c; out[p + 5] = a; out[p + 6] = w; out[p + 7] = ord;
+  }
+  postMessage({ t: 'plants', id, key, out }, [out.buffer]);
+}
 onmessage = ({ data: m }) => {
   if (m.t === 'body') bodies.set(m.id, { spec: m.spec, h: makeHeight(m.spec) });
   else if (m.t === 'drop') bodies.delete(m.id);
   else if (m.t === 'chunk') chunk(m);
   else if (m.t === 'paint') paint(m.id);
+  else if (m.t === 'plants') plants(m);
 };

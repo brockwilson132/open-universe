@@ -4,7 +4,8 @@ import { MeshoptDecoder } from 'three/meshopt';
 import { mergeGeometries, mergeVertices } from 'three/merge';
 import { fbm, noise } from './terrain.js';
 import { Q, pool, view, light, SunShadow, tex, System, solSystem, starSystem, starPhys, tempRGB, seedOf, rng, detail, basisQuat } from './bodies.js';
-import { Stars, MilkyWay, Cloud, Galaxies, GTYPES, NEBULAE, Nebula, HOLES, holeMesh, GC, fromGal } from './deep.js';
+import { Stars, MilkyWay, Galaxies, GTYPES, NEBULAE, Nebula, HOLES, holeMesh, GC, fromGal } from './deep.js';
+import { NebField } from './nebula.js';
 import { SITES, CRAFT, AU, PC, LY, D, RE, RS, G, jd, dirRD, orbit, ecl2eq } from './solar.js';
 import { Panel, C, fmtD, fmtV, fmtLight, fmtF, n3, tagTex, fonts } from './ui.js';
 import { Hud, ScanFX, d as HD, u as HU, W as W3, GR as HGR, AM as AM3, RD as RD3 } from './hud.js';
@@ -19,6 +20,21 @@ import { Nav } from './nav.js';
 import { EL, NAMES, atoms, cellOf, planetScan, starScan, wlRGB } from './elements.js';
 import * as SH from './shaders.js';
 import { SkyShow, EVENTS, eventPose, nextEclipse } from './sky.js';
+import * as INSTR from './instruments.js';
+import * as WARP from './warp.js';
+import * as LANDING from './landing.js';
+import * as ARMS from './arms.js';
+import * as SHOP from './workshop.js';
+import * as TREK from './expedition.js';
+import * as GEAR from './gear.js';
+import * as PARTS from './parts.js';
+import './shipparts.js';
+import './roverparts.js';
+import './toolparts.js';
+import * as METRICS from './metrics.js';
+import * as ACTIONS from './actions.js';
+import * as KIT from './kit.js';
+const MODS = [INSTR, WARP, LANDING, ARMS, SHOP, TREK, GEAR];   // each may offer init(), input(dt, xr), step(dt, xr, time) and hits()
 
 const V3 = THREE.Vector3, QT = THREE.Quaternion, $ = i => document.getElementById(i);
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k], len = a => Math.hypot(a[0], a[1], a[2]), nrm = a => mul(a, 1 / (len(a) || 1)), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -68,23 +84,24 @@ function starLook(s) { if (!s.star) return; const c = s.star.am !== undefined &&
 const sky = new SkyShow({ scene, quality: set.q, starM, glowM });
 
 // ---------- deep sky
-const stars = new Stars(TIER.stars), own = new Stars(1), mw = new MilkyWay(TIER.sky, TIER.st), cloudG = new Cloud(), cloudMW = new Cloud(); scene.add(stars.mesh, own.mesh, mw.mesh, cloudG.mesh, cloudMW.mesh);
-const nebs = NEBULAE.map(d => new Nebula(d)); nebs.forEach(n => scene.add(n.mesh)); let holeO = null;
+const stars = new Stars(TIER.stars), own = new Stars(1), mw = new MilkyWay(set.q), cloudG = mw.pts, cloudMW = mw.field; scene.add(stars.mesh, own.mesh, mw.group);
+const nebs = NEBULAE.map(d => new Nebula(d)), nebF = new NebField({ R, scene, nebs, q: set.q }); let holeO = null;
 const holes = HOLES.map(h => { const s = new System({ n: h.n, pc: h.n === 'Sagittarius A*' ? GC : mul(dirRD(h.ra, h.de), h.d), idx: -10, hole: h }); h.rs = 2 * G * h.M * 1.98847e30 / 299792458 ** 2; h.sys = s; return h; });
 const conL = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { off: { value: new V3() }, a: { value: .5 } }, vertexShader: `uniform vec3 off;void main(){gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*normalize(position-off)*100.,1.);gl_Position.z=gl_Position.w*.9999995;}`, fragmentShader: `uniform float a;void main(){gl_FragColor=vec4(.38,.68,.9,a);}` })); conL.frustumCulled = false; conL.renderOrder = -3; conL.visible = false; scene.add(conL);
 const sw = new Worker(new URL('./stars-worker.js', import.meta.url), { type: 'module' }); let selBusy = false, selAt = 0; const gets = new Map(); let gid = 0, loaded = 0;
 sw.onmessage = ({ data: m }) => {
   if (m.t === 'sel') { selBusy = false; if (S.sys && S.sys.idx !== undefined) { const id = S.sys.sol ? SUN : S.sys.idx; for (let i = 0; i < m.n; i++) if (m.idx[i] === id) m.out[i * 5 + 3] = 99; } stars.set(m); S.nd = m.nd; S.near = m.near; nearCheck(); }
   else if (m.t === 'loaded') { loaded++; stars.dirty = true; S.total = m.total; }
+  else if (m.t === 'rush') WARP.rush(m);
   else if (m.t === 'got') { gets.get(m.req)?.(m.r); gets.delete(m.req); }
   else console.warn(m.e);
 };
 const getStars = a => new Promise(r => { gets.set(++gid, r); sw.postMessage({ t: 'get', ids: a, req: gid }); });
-function selStars(force) { const p = upos(), mv = len(sub(p, stars.ref)); if (selBusy || !(force || stars.dirty || mv > Math.max(.02, S.nd * .12))) return; if (performance.now() - selAt < 60) return; selBusy = true; selAt = performance.now(); stars.dirty = false; sw.postMessage({ t: 'sel', p, lim: set.q === 2 ? 9 : 8, cap: Math.round(TIER.stars * (S.gov ?? 1)) }); }
+function selStars(force) { const p = upos(), mv = len(sub(p, stars.ref)); if (selBusy || !(force || stars.dirty || mv > Math.max(.02, S.nd * .12, WARP.selStep()))) return; if (performance.now() - selAt < 60) return; selBusy = true; selAt = performance.now(); stars.dirty = false; sw.postMessage({ t: 'sel', p: S.fast ? add(p, mul(WARP.W.h, WARP.W.v / PC * .12)) : p, lim: set.q === 2 ? 9 : 8, cap: Math.round(TIER.stars * (S.gov ?? 1)) }); }
 let entering = false;
 async function nearCheck() { // slip into a star's system when you get close
   if (S.auto || entering || S.near < 0) return; const d = S.sys ? len(S.m) / PC : 1e9;
-  if (S.nd < .06 && S.near !== (S.sys?.sol ? SUN : S.sys?.idx) && S.nd < d * .8) { entering = true; const [st] = await getStars([S.near]); entering = false; if (st && !S.auto) reanchor(sysFor(st)); }
+  if (!S.fast && S.nd < .06 && S.near !== (S.sys?.sol ? SUN : S.sys?.idx) && S.nd < d * .8) { entering = true; const [st] = await getStars([S.near]); entering = false; if (st && !S.auto) reanchor(sysFor(st)); }
   else if (S.sys && d > (S.sys.hole ? 40 : .5)) { const p = upos(); setSys(null); moveTo(p, [0, 0, 0]); }
 }
 
@@ -104,7 +121,7 @@ function clearCraft() { craft.forEach(c => cg.remove(c.g)); craft = []; }
 const siteG = new Map();
 function sites() { // put landers on the ground once terrain is known
   const b = S.att; for (const [k, o] of siteG) if (!b || o.b !== b || !b.height) { o.g.removeFromParent(); siteG.delete(k); }
-  if (!b?.real || !b.height) return; for (const s of SITES) if (s.b === b.n && s.m && !siteG.has(s.n)) { const d = dirLL(s.lat, s.lon), h = b.ground(d); const p = mul(d, b.R + h); if (len(sub(S.pB, p)) > 3e4) continue; const g = new THREE.Group(); siteG.set(s.n, { g, b, p }); g.position.set(...p); g.quaternion.copy(basisQuat(d, [-d[1], d[0], 1e-4])).multiply(new QT().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0))); b.group.add(g);
+  if (!b?.real || !b.height) return; for (const s of SITES) if (s.b === b.n && s.m && !siteG.has(s.n)) { const d = dirLL(s.lat, s.lon), h = b.ground(d); const p = mul(d, b.R + h); if (len(sub(S.pB, p)) > 3e4) continue; const g = new THREE.Group(); siteG.set(s.n, { g, b, p }); g.position.set(...p); g.quaternion.copy(basisQuat(LANDING.lean(b, d, 2.5, 18), [-d[1], d[0], 1e-4])).multiply(new QT().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0))); b.group.add(g);
     model(s.m).then(m => { if (!m) return; const o = m.clone(), k = s.mh / m.userData.s.y; o.scale.setScalar(k); o.position.y = s.mh / 2 - .05; g.add(o); }); if (s.fig) model('astronaut').then(m => { if (!m) return; const o = m.clone(), k = 1.95 / m.userData.s.y; o.scale.setScalar(k); o.position.set(6, .98, 5); o.rotation.y = 2.4; g.add(o); }); }
 }
 const dirLL = (la, lo) => [Math.cos(la * D) * Math.cos(lo * D), Math.cos(la * D) * Math.sin(lo * D), Math.sin(la * D)];
@@ -167,63 +184,61 @@ function pickT(t, quiet) { S.tgt = t; card.mesh.visible = !!t && !(menu.mesh.vis
 const far0 = t => t.sys?.sol || t.b?.sys?.sol ? len(t.m()) : len(t.pc()) * PC;   // distance from the Sun
 function gate(t) { // Career mode: is the drive good enough, is there fuel
   if (!career()) return null; if (far0(t) > PL.RANGE[PL.lv(P, 'drive')]) return ['Out of range', 'lock', 'Star drive reaches ' + PL.TRACKS[0].v.career[PL.lv(P, 'drive')]]; const f = PL.fuelFor(distTo(t)); if (f > P.fuel) return ['Not enough fuel', 'fuel', Math.floor(P.fuel) + ' of ' + f + '. Drill for hydrogen, or ask for a tow home']; return null; }
+export { stopTrip };
 async function travel(t, then, free) {
-  if (!t || S.auto) return; if (S.ch) { say('Fly this one by hand', 'cup'); return; } if (!free) { const g = gate(t); if (g) { say(...g); sound.blip(200, .3, .1, 'square'); return; } } if (career() && !free) { P.fuel = Math.max(0, P.fuel - PL.fuelFor(distTo(t))); persist(); } sound.blip(520, .25); menu.mesh.visible = false; if (gnd()) board();
+  if (!t || jumping || S.trip?.t.k === t.k) return; if (S.ch) { say('Fly this one by hand', 'cup'); return; } if (!free) { const g = gate(t); if (g) { say(...g); sound.blip(200, .3, .1, 'square'); return; } } stopTrip(true); const cost = career() && !free ? Math.min(P.fuel, PL.fuelFor(distTo(t))) : 0; if (cost) { P.fuel -= cost; persist(); } sound.blip(520, .25); menu.mesh.visible = false; if (gnd()) board(); const trip = S.trip = { t, cost, f: 0, stop: () => stopTrip() }, on = () => S.trip === trip && !S.ch && !jumping, go = (...a) => leg(...a, trip);
   let ts = t.sys; if (t.t === 'star') { ts = sysFor(t.s); t.sys = ts; } if (ts && ts !== S.sys) ts.time(S.JD);
   if (t.t === 'craft' && t.c.orb) { // arrive while it is in daylight
     const J = S.JD, o = sol.body(t.c.orb); let bj = J, bs = -2; for (let i = 0; i < 40; i++) { const j = J + t.c.P * i / 40; S.JD = j; sol.time(j); const k = dot(nrm(sub(craftPos(t.c), o.pos)), nrm(mul(o.pos, -1))); if (k > bs) { bs = k; bj = j; } } const keep = S.sys === sol && S.att === null; S.JD = J; sol.time(J); const p0 = craftPos(t.c); S.JD = bj; sol.time(bj); craft.forEach(c => { c.prev = c.pos = craftPos(c); }); if (S.att) fromB(); else if (S.ride) S.m = add(S.m, sub(S.ride.pos, p0)); }
   const from = { pc: S.pc.slice(), m: S.m.slice() }, dir0 = vecTo(t), L = len(dir0), d0 = nrm(dir0); let off;
   const sunD = m => nrm(mul(m, -1));
   if (t.t === 'site') off = null;
-  else { let r = { body: t.R * (t.b?.rings ? 5.2 : 3.1), star: (t.ph?.R || 1) * RS * 7, gal: t.R * (t.mw ? 1.5 : 1.9), neb: t.R * 2.4, hole: t.R * 24, craft: t.R * 4.4 }[t.t]; let v = mul(d0, -1); if (t.t === 'body' || t.t === 'craft') v = nrm(add(mul(v, .35), add(mul(sunD(t.m()), .9), [0, 0, .22]))); if (t.t === 'body' && t.b.rings) { const z = rot(t.b.quat, [0, 0, 1]), s = Math.sign(dot(z, sunD(t.m()))) || 1; v = nrm(add(v, mul(z, .32 * s))); } if (t.mw) v = nrm(add(mul(v, .3), fromGal([-.25, -.35, .85]))); if (t.t === 'gal' && !t.mw) { const i = t.i * 3, n = [gals.nn[i], gals.nn[i + 1], gals.nn[i + 2]]; v = nrm(add(v, mul(n, .55 * (Math.sign(dot(n, v)) || 1)))); } if (t.t === 'hole') { const N = nrm([.25, .42, .87]); v = nrm(add(sub(v, mul(N, dot(v, N))), mul(N, .13))); } off = mul(v, r); }
+  else { let r = { body: t.R * (t.b?.rings ? 5.2 : 3.1), star: (t.ph?.R || 1) * RS * 7, gal: t.R * (t.mw ? 1.5 : 1.9), neb: t.R * 2.4, hole: t.R * 24, craft: t.R * 4.4 }[t.t]; let v = mul(d0, -1); if (t.t === 'body' || t.t === 'craft') v = nrm(add(mul(v, .35), add(mul(sunD(t.m()), .9), [0, 0, .22]))); if (t.t === 'body' && t.b.rings) { const z = rot(t.b.quat, [0, 0, 1]), s = Math.sign(dot(z, sunD(t.m()))) || 1; v = nrm(add(v, mul(z, .32 * s))); } if (t.mw) v = nrm(add(mul(v, .3), fromGal([-.25, -.35, .85]))); if (t.t === 'gal' && !t.mw) { const i = t.i * 3, n = [gals.nn[i], gals.nn[i + 1], gals.nn[i + 2]]; v = nrm(add(v, mul(n, gals.tilt(t.i) * (Math.sign(dot(n, v)) || 1)))); } if (t.t === 'hole') { const N = nrm([.25, .42, .87]); v = nrm(add(sub(v, mul(N, dot(v, N))), mul(N, .13))); } off = mul(v, r); }
   const siteB = t.t === 'site' ? t.b : null, SY = siteB?.sys, up = siteB ? rot(siteB.quat, dirLL(t.s.lat, t.s.lon)) : null;
-  if (siteB) { const near = S.att === siteB && dot(nrm(S.pB), dirLL(t.s.lat, t.s.lon)) > .6 && len(S.pB) < siteB.R * 4; if (!near) { off = mul(up, siteB.R * 2.4); await leg(from, () => ({ pc: SY.pc, m: add(siteB.pos, off) }), SY, () => siteB.pos, rot(siteB.quat, [0, 0, 1]), d0); await waitFor(() => siteB.height, 25); }
-    const la = t.s.lat, lo = t.s.lon, k = (t.s.off ? t.s.off * 1000 : 38) / siteB.R / D, d2 = dirLL(la - k, lo + k * .6 / Math.max(.2, Math.cos(la * D))); await fixSun(siteB, d2); const h = siteB.ground(d2) + (t.s.m ? 7 : 60), end = () => ({ pc: SY.pc, m: add(siteB.pos, rot(siteB.quat, mul(d2, siteB.R + h))) }); const hor = nrm(sub(dirLL(la, lo), d2)); await leg({ pc: S.pc.slice(), m: S.m.slice() }, end, SY, () => add(end().m, mul(rot(siteB.quat, hor), 1e4)), () => rot(siteB.quat, d2), null, 7); note(t); then?.(); return; }
-  await leg(from, () => ({ pc: t.pc(), m: add(t.m(), off) }), ts || null, () => t.m(), t.b ? rot(t.b.quat, [0, 0, 1]) : t.mw ? fromGal([0, 0, 1]) : t.t === 'hole' ? nrm([.25, .42, .87]) : null, d0); note(t); then?.();
+  if (siteB) { const near = S.att === siteB && dot(nrm(S.pB), dirLL(t.s.lat, t.s.lon)) > .6 && len(S.pB) < siteB.R * 4; if (!near) { off = mul(up, siteB.R * 2.4); if (!await go(from, () => ({ pc: SY.pc, m: add(siteB.pos, off) }), SY, () => siteB.pos, rot(siteB.quat, [0, 0, 1]), d0, 0)) return; trip.f = .5; }
+    if (!siteB.height) { say('Scanning the surface', 'land'); await waitFor(() => siteB.height || !on(), 25); } if (!on()) return; if (!siteB.height || S.att !== siteB || gnd()) { stopTrip(true); return; }
+    const la = t.s.lat, lo = t.s.lon, k = (t.s.off ? t.s.off * 1000 : 38) / siteB.R / D, d2 = dirLL(la - k, lo + k * .6 / Math.max(.2, Math.cos(la * D))); await fixSun(siteB, d2); if (!on()) return; const h = siteB.ground(d2) + (t.s.m ? 7 : 60), end = () => ({ pc: SY.pc, m: add(siteB.pos, rot(siteB.quat, mul(d2, siteB.R + h))) }); const hor = nrm(sub(dirLL(la, lo), d2)); if (!await go({ pc: S.pc.slice(), m: S.m.slice() }, end, SY, () => add(end().m, mul(rot(siteB.quat, hor), 1e4)), () => rot(siteB.quat, d2), null, 7)) return; S.trip = null; note(t); then?.(); return; }
+  if (!await go(from, () => ({ pc: t.pc(), m: add(t.m(), off) }), ts || null, () => t.m(), t.b ? rot(t.b.quat, [0, 0, 1]) : t.mw ? fromGal([0, 0, 1]) : t.t === 'hole' ? nrm([.25, .42, .87]) : null, d0, 0)) return; S.trip = null; note(t); then?.();
 }
-function leg(A, end, ts, lookAt, up, d0, minT = 0) {
-  return new Promise(res => { const e = end(), L = len(add(mul(sub(e.pc, A.pc), PC), sub(e.m, A.m))); const u = typeof up === 'function' ? up : () => up || rot(S.q, [0, 1, 0]); S.att = null; S.ride = null; const a = clamp(S.ref * .4, 4, 1e30), look = lookAt(); const b = clamp(len(sub(e.m, look)) || (len(e.m) || L * .1), 5, 1e30) * .5; const T = Math.max(minT, clamp((3.4 + .55 * Math.max(0, Math.log10(L / a + 1)) + .5 * Math.max(0, Math.log10(L / b + 1))) / PL.SPEED[PL.lv(P, 'drive')] ** .6, 3, 15)); let side = d0 && S.sys ? nrm([d0[1], -d0[0], .3]) : null; let blk = 0; if (side && S.sys) for (const o of [...S.sys.bodies, { pos: [0, 0, 0], R: (S.sys.star?.R || 0) * RS }]) { const r = sub(o.pos, A.m), k = dot(r, d0), m = len(sub(r, mul(d0, k))); if (k > 0 && k < L && m < o.R * 1.25 && len(r) < 40 * o.R) blk = Math.max(blk, o.R * 1.9); }
-    S.auto = { A, end, ts, lookAt, u, L, a, b, T, t: 0, res, q0: S.q.clone(), side, blk, sw: false }; if (R.xr.isPresenting) { S.auto.wait = .35; S.fadeT = 1; } });
+function stopTrip(quiet) { // end the trip where you are; unused fuel comes back
+  const o = S.auto, p = S.trip; S.trip = null; if (o) { S.auto = null; S.v = S.cv = 0; S.fadeT = 0; S.rate = o.rate; attach(); o.stop?.(false); } if (!p && !o) return; if (p?.cost) { P.fuel = Math.min(PL.TANK[PL.lv(P, 'tank')], P.fuel + Math.floor(p.cost * (1 - Math.max(p.f, o ? ease(clamp(o.t, 0, 1)) : 0)))); persist(); } if (!quiet) { say('Trip stopped', 'x'); sound.blip(300, .2); }
+}
+function leg(A, end, ts, lookAt, up, d0, minT = 0, trip = null) { // resolves true on arrival, false when a trip is stopped. Without a trip it only resolves on arrival.
+  if (S.auto || !trip) stopTrip(true); if (!trip) S.trip = { t: { k: 'leg' }, cost: 0, f: 0, stop: () => stopTrip() }; const own = S.trip;
+  return new Promise(res => { const e = end(), u = typeof up === 'function' ? up : () => up || rot(S.q, [0, 1, 0]), o = WARP.plan(A, e, ts), L = o.len; S.ref = reference(); const a = clamp(S.ref * .4, 4, 1e30), b = clamp(len(sub(e.m, lookAt())) || (len(e.m) || L * .1), 5, 1e30) * .5; const T = Math.max(minT, clamp((3.4 + .55 * Math.max(0, Math.log10(L / a + 1)) + .5 * Math.max(0, Math.log10(L / b + 1))) / WARP.pull() ** .6, 3, 15));
+    S.ride = null; S.auto = Object.assign(o, { end, ts, from: S.sys, lookAt, u, L, a, b, T, t: 0, res: () => { if (S.trip === own && !trip) S.trip = null; res(true); }, stop: trip ? res : null, q0: S.q.clone(), rate: S.rate, sw: false }); S.rate = Math.min(S.rate, 60); if (R.xr.isPresenting) { S.auto.wait = .35; S.fadeT = 1; } });
 }
 const waitFor = (f, s) => new Promise(r => { const t0 = performance.now(), k = () => f() || performance.now() - t0 > s * 1000 ? r() : setTimeout(k, 60); k(); });
+const ease = t => t * t * (3 - 2 * t);
 function autoStep(dt) {
-  const o = S.auto; if (o.wait > 0) { o.wait -= dt; if (o.wait <= 0) { S.fadeT = 0; } return; }
-  o.t += dt / o.T; const s = smooth(clamp(o.t, 0, 1)), e = o.end(), v = add(mul(sub(e.pc, o.A.pc), PC), sub(e.m, o.A.m)), L = len(v) || 1, d = mul(v, 1 / L), h = L / 2; let m, pc;
-  if (s < .5) { const x = o.a * (Math.pow(h / o.a + 1, 2 * s) - 1); pc = o.A.pc; m = add(o.A.m, mul(d, x)); } else { const x = o.b * (Math.pow(h / o.b + 1, 2 * (1 - s)) - 1); pc = e.pc; m = sub(e.m, mul(d, x)); }
-  if (o.blk && s < .5) m = add(m, mul(o.side, o.blk * Math.sin(Math.PI * clamp(s * 2, 0, 1)) ** .7));
-  const pv = add(mul(sub(pc, S.pc), PC), sub(m, S.m)); S.v = len(pv) / Math.max(dt, .001);
-  if (s >= .5 && !o.sw) { o.sw = true; if (o.ts !== S.sys) setSys(o.ts); }
-  moveTo(pc.slice(), m);
-  const tgtLook = add(mul(sub(e.pc, S.pc), PC), sub(o.lookAt(), S.m)); if (len(tgtLook) > 1) { const q = lookQ(nrm(tgtLook), o.u()); if (R.xr.isPresenting) { if (!o.set) { S.q.copy(q); o.set = 1; } else if (S.q.angleTo(q) > .5) S.q.rotateTowards(q, dt * .25); } else S.q.copy(o.q0).slerp(q, smooth(clamp(o.t * o.T / 1.6, 0, 1))); }
-  if (o.t >= 1) { S.auto = null; S.v = 0; if (S.fly) S.fly = 0; attach(); o.res(); sound.blip(700, .3); }
+  const o = S.auto; if (o.wait > 0) { o.wait -= dt; if (S.att) fromB(); if (o.wait <= 0) { S.fadeT = 0; } return; }
+  o.t += dt / o.T; const e = o.end(), w = WARP.along(o, ease(clamp(o.t, 0, 1)), e);
+  if ((w.half || o.t >= 1) && !o.sw) { o.sw = true; if (o.ts !== S.sys) setSys(o.ts); }
+  const m = WARP.pushOut(w.m, S.sys), k = w.c ? w.c.pos : o.A.m, rw = sub(m, w.half && !w.c ? e.m : k), r = w.c ? rot(inv(w.c.quat), rw) : rw, pv = o.pr && o.pc === w.c && o.ph === w.half ? sub(r, o.pr) : null; if (pv) { const v = len(pv); S.v = v / Math.max(dt, .001); if (v > 1e-3) o.h = w.c ? rot(w.c.quat, mul(pv, 1 / v)) : mul(pv, 1 / v); } o.pr = r; o.pc = w.c; o.ph = w.half;
+  moveTo(w.pc.slice(), m);
+  const tgtLook = add(mul(sub(e.pc, S.pc), PC), sub(o.lookAt(), S.m)); if (len(tgtLook) > 1) { const lk = WARP.look(o, w, nrm(tgtLook)), q = lookQ(lk.d, lk.hid ? lk.up : o.u()); if (R.xr.isPresenting) { if (!o.set) { S.q.copy(q); o.set = 1; } else if (!lk.hid && !o.same && (o.blink || S.q.angleTo(q) > .6)) { o.blink = 1; S.fadeT = 1; if (S.fade > .95) { S.q.copy(q); o.blink = 0; S.fadeT = 0; } } else if (S.q.angleTo(q) > .5) S.q.rotateTowards(q, dt * .25); } else { const f = smooth(clamp(o.t * o.T / 1.6, 0, 1)); if (f < 1) S.q.copy(o.q0).slerp(q, f); else S.q.slerp(q, 1 - Math.exp(-dt * 3.2)); } }
+  const c = w.c && !w.c.sun && len(r) < w.c.R * 6 ? w.c : null; S.att = c; if (c) { const i = inv(c.quat); S.pB = rot(i, sub(S.m, c.pos)); S.qB = i.multiply(S.q); }   // stay tied to the world you leave or reach, so its sky and height stay right
+  if (o.t >= 1) { S.auto = null; S.v = S.cv = 0; S.rate = o.rate; if (o.blink) S.fadeT = 0; if (S.fly) S.fly = 0; attach(); o.res(); sound.blip(700, .3); }
 }
 
 // ---------- body frame
 function attach() {
-  if (!S.sys || S.auto || S.ride) return; let b = null, bd = 1e30; for (const o of S.sys.bodies) { const d = len(sub(S.m, o.pos)) / o.R; if (d < bd) { bd = d; b = o; } }
-  const lim = 6; if (b && bd < lim && b !== S.att) { S.att = b; const i = inv(b.quat); S.pB = rot(i, sub(S.m, b.pos)); S.qB = i.clone().multiply(S.q); } else if (S.att && len(S.pB) > S.att.R * 7) { S.att = null; }
+  if (!S.sys || S.auto || S.ride) return; let b = null, bd = 1e30; for (const o of S.sys.bodies) { const d = len(sub(S.m, o.pos)) / o.R * (o.p ? .5 : 1); if (d < bd) { bd = d; b = o; } }
+  const lim = b?.p ? 3 : 6; if (b && bd < lim && b !== S.att) { S.att = b; const i = inv(b.quat); S.pB = rot(i, sub(S.m, b.pos)); S.qB = i.clone().multiply(S.q); } else if (S.att && len(S.pB) > S.att.R * 7) { S.att = null; }
 }
 function fromB() { const b = S.att; S.m = add(b.pos, rot(b.quat, S.pB)); S.q.copy(b.quat).multiply(S.qB).normalize(); }
 const sunEl = (b, d) => dot(d, rot(inv(b.quat), nrm(mul(b.pos, -1)))) / 1;
 async function fixSun(b, d, want = .34) { // jump the clock to local morning if it is dark
-  if (sunEl(b, d) > .16) return false; const day = b.pole ? 360 / Math.abs(b.pole[3]) : b.P ? Math.abs(b.P) : b.day || 1; let best = null; const J = S.JD; for (let i = 1; i <= 240; i++) { S.sys.time(J + day * 1.1 * i / 240); if (sunEl(b, d) > want) { best = J + day * 1.1 * i / 240; break; } } S.sys.time(best ?? J); if (best) { const keep = S.att === b; if (!keep) { S.m = add(b.pos, sub(S.m, S._bp || b.pos)); } S.JD = best; say('Clock moved to local morning', 'clock', dateS()); } return !!best;
+  if (sunEl(b, d) > .16) return false; const day = b.pole ? 360 / Math.abs(b.pole[3]) : b.P ? Math.abs(b.P) : b.day || 1; let best = null; const J = S.JD, was = b.pos; for (let i = 1; i <= 240; i++) { S.sys.time(J + day * 1.1 * i / 240); if (sunEl(b, d) > want) { best = J + day * 1.1 * i / 240; break; } } S.sys.time(best ?? J); if (best) { const keep = S.att === b; if (keep) fromB(); else S.m = add(b.pos, sub(S.m, was)); S.JD = best; say('Clock moved to local morning', 'clock', dateS()); } return !!best;
 }
 const dateS = () => new Date((S.JD - 2440587.5) * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 // ---------- on foot
 let shipB = null;
-async function land() {
-  const b = S.att; if (!b || gnd() || S.auto) return; if (!b.landable) { say(b.n + ' has no solid ground', 'x', 'You can fly along the cloud tops'); return; } if (!b.height) { say('Scanning the surface', 'land'); await waitFor(() => b.height, 20); if (!b.height || S.att !== b) return; }
-  const d = nrm(S.pB); let d2 = d; const l = len(S.pB);
-  const f = rot(S.qB, [0, 0, -1]); const fT = nrm(sub(f, mul(d, dot(f, d)))); const wasDark = await fixSun(b, d); if (wasDark) fromB(); const g = b.R + b.ground(d2);
-  await leg({ pc: S.pc.slice(), m: S.m.slice() }, () => ({ pc: S.sys.pc, m: add(b.pos, rot(b.quat, mul(d2, g + 2.6))) }), S.sys, () => add(b.pos, rot(b.quat, add(mul(d2, g + 2), mul(fT, 5000)))), () => rot(b.quat, d2), null, l - g < 400 ? 2 : 5.5); S.att = null; attach(); stepOut();
-}
-function stepOut() {
-  const b = S.att; if (!b) return; const d = nrm(S.pB); S.mode = 'walk'; S.vy = 0; S.gh = b.ground(d); S.air = false; const r = rot(S.qB, [1, 0, 0]), bk = rot(S.qB, [0, 0, 1]); const sd = nrm(add(mul(d, b.R), add(mul(r, 9), mul(bk, 7)))); shipB = mul(sd, b.R + b.ground(sd)); b.group.add(shipX); shipX.visible = true; shipX.position.set(...shipB); shipX.quaternion.copy(basisQuat(sd, r)).multiply(new QT().setFromEuler(new THREE.Euler(Math.PI / 2, .6, 0))); level(d); say('You are standing on ' + b.n, 'foot', 'Gravity ' + n3(b.g / 9.80665, 2) + ' g'); visit(b, 'walk'); dashP.dirty = true;
-}
-function board() { if (!gnd()) return; suit.fill(); S.dr = 0; S.way = null; if (S.mode === 'drive') rover.remove(); S.mode = 'fly'; marks.clear(); shipX.visible = false; shipX.removeFromParent(); shipB = null; const d = nrm(S.pB); S.pB = mul(d, S.att.R + S.att.ground(d) + 6); fromB(); sound.blip(420, .3); rocks.clear(); }
+const land = at => LANDING.land(at), stepOut = () => LANDING.out();   // the work is in landing.js
+function board() { if (!gnd()) return; suit.fill(); S.dr = 0; S.way = null; if (S.mode === 'drive') rover.remove(); S.mode = 'fly'; LANDING.leave(); marks.clear(); shipX.visible = false; shipX.removeFromParent(); shipB = null; const d = nrm(S.pB); S.pB = mul(d, S.att.R + S.att.ground(d) + 6); fromB(); sound.blip(420, .3); rocks.clear(); }
 function toggleRover() { // call the rover to you, or step off it
-  const b = S.att; if (!b || !gnd()) return; if (S.mode === 'drive') { const r = rot(rover.q, [-2.1, 1.2, 0]), d = nrm(add(rover.p, r)); S.pB = mul(d, b.R + b.ground(d) + 1.65); S.qB.copy(rover.view).multiply(new QT().setFromAxisAngle(new V3(0, 1, 0), S.yaw)); S.mode = 'walk'; S.vy = 0; S.air = false; level(d); fromB(); dashP.dirty = card.dirty = true; sound.blip(420, .2); return; }
+  const b = S.att; if (!b || !gnd() || LANDING.noRover()) return; if (S.mode === 'drive') { const r = rot(rover.q, [-2.1, 1.2, 0]), d = nrm(add(rover.p, r)); S.pB = mul(d, b.R + LANDING.floor(b, d) + 1.65); S.qB.copy(rover.view).multiply(new QT().setFromAxisAngle(new V3(0, 1, 0), S.yaw)); S.mode = 'walk'; S.vy = 0; S.air = false; level(d); fromB(); dashP.dirty = card.dirty = true; sound.blip(420, .2); return; }
   if (b.g < .12) { say('Gravity is too weak for wheels', 'rover', n3(b.g / 9.80665, 2) + ' g'); return; }
   if (rover.on) rover.remove(); const d = nrm(S.pB); let f = rot(S.qB, [0, 0, -1]); f = nrm(sub(f, mul(d, dot(f, d)))); rover.place(b, S.pB, S.att === b ? lookQ(f, d) : S.qB); S.mode = 'drive'; S.yaw = 0; pitch = -.08; rocks.clear(); sound.blip(620, .25); say('Rover ready', 'rover', R.xr.isPresenting ? 'Left stick drives, left trigger boosts, A hops' : phone ? 'Stick drives, double arrow boosts' : 'WASD drives, Shift boosts, Space hops'); log('rover'); dashP.dirty = card.dirty = true;
 }
@@ -232,7 +247,9 @@ function drive(dt) { const b = S.att; rover.top = PL.ROVER[PL.lv(P, 'rover')]; c
 function level(d) { const u = rot(S.qB, [0, 1, 0]); S.qB.premultiply(new QT().setFromUnitVectors(new V3(...u).normalize(), new V3(...d))).normalize(); }
 function walk(dt) {
   const b = S.att; let d = nrm(S.pB); level(d); const hq = R.xr.isPresenting ? S.qB.clone().multiply(cam.quaternion) : S.qB; let f = rot(hq, [0, 0, -1]); f = sub(f, mul(d, dot(f, d))); if (len(f) < .2) { f = rot(hq, [0, 1, 0]); f = sub(f, mul(d, dot(f, d))); } f = nrm(f); const r = [f[1] * d[2] - f[2] * d[1], f[2] * d[0] - f[0] * d[2], f[0] * d[1] - f[1] * d[0]];
-  const sp = (2.4 + S.boost * (S.air ? 34 : 7)) * (b.g < 3 ? 1.35 : 1), mv = add(mul(f, S.mv.z * sp * dt), mul(r, S.mv.x * sp * dt)); let h = len(S.pB); d = nrm(add(mul(d, h), mv)); const g = b.ground(d), eye = b.R + g + 1.65;
+  const sp = (2.4 + S.boost * (S.air ? 34 : 7)) * (b.g < 3 ? 1.35 : 1) * LANDING.L.wade; let mv = add(mul(f, S.mv.z * sp * dt), mul(r, S.mv.x * sp * dt)), h = len(S.pB); const ml = len(mv);
+  if (ml > 1e-5 && !S.air && !LANDING.L.raft) { const a = nrm(add(mul(d, h), mul(mv, .8 / ml))), up = (b.ground(a) - b.ground(d)) / .8; if (up > .8) mv = mul(mv, clamp((1.9 - up) / 1.1, 0, 1)); }   // too steep to climb
+  d = LANDING.keep(b, nrm(add(mul(d, h), mv))); const g = LANDING.floor(b, d), eye = b.R + g + 1.65;
   if (S.jump && !S.air) { S.vy = Math.min(3.1, Math.sqrt(2 * b.gm / h) * .35); S.air = true; } if (S.jet) { S.vy += (b.g + Math.max(3.2, b.g * .35)) * dt; S.air = true; }
   if (S.air) { S.vy -= b.g * dt; S.vy = clamp(S.vy, -60, 45); h += S.vy * dt; if (h <= eye) { h = eye; if (S.vy < -4) sound.step(); S.vy = 0; S.air = false; } } else { if (h - eye > .5 + b.g * .0) { S.air = true; } h += (eye - h) * Math.min(1, dt * 12); if (Math.abs(h - eye) > 3) h = eye; }
   S.jump = false; const sd = len(mv); S.stp = (S.stp || 0) + (S.air ? 0 : sd); if (S.stp > .78) { S.stp = 0; sound.step(); S.ft = -(S.ft || 1); const ff = add(mul(d, b.R + g), mul(r, S.ft * .13)); marks.put(b, ff, new V3(...f), new V3(...d), .155, .34, 0, 1); } S.pB = mul(d, h); S.v = sd / Math.max(dt, .001); level(d); fromB(); rocks.update(b, d);
@@ -355,7 +372,7 @@ function padList() {
   if (S.auto) return [HP('mn', 'map', 'Menu', () => toggleMenu(true)), HP('ak', CH.mic === 'on' ? 'mic' : 'chat', 'Ask', listen)];
   if (w) return [HP('mn', 'map', 'Menu', () => toggleMenu(true)), HP('rv', S.mode === 'drive' ? 'foot' : 'rover', S.mode === 'drive' ? 'Walk' : 'Rover', toggleRover, { fill: S.mode !== 'drive' }), HP('dl', 'drill', dr || 'Drill', drill), HP('sc', 'scan', 'Scan', scanHere), dark ? morn : HP('nv', 'world', 'Map', () => { hud.wOn = !hud.wOn; }, { on: hud.wOn && !R.xr.isPresenting }), HP('bd', 'ship', 'Ship', board)];
   if (MP.on) { const sel = t?.t === 'body' && !t.b.p && S.sys?.bodies.some(q => q.p === t.b.n) ? t.b : null; return [MP.focus ? HP('mb', 'planet', 'Planets', () => { MP.focus = null; mapDraw(); }) : sel ? HP('mb', 'world', 'Moons', () => { MP.focus = sel; mapDraw(); }) : HP('mb', 'planet', 'List', () => goCat('sol')), HP('ms', 'star', 'Stars', () => goCat('star')), t ? HP('go', 'go', 'Travel', () => { openMap(false); travel(t); }, { fill: 1 }) : HP('mf', 'find', 'Search', () => goCat('find'), { fill: 1 }), HP('mg', 'galaxy', 'Galaxies', () => goCat('gal')), HP('mx', 'x', 'Close', () => openMap(false))]; }
-  const near = b && b.landable && len(S.pB) < b.R * 6, other = t && t.b !== b, L = [HP('mn', 'map', 'Menu', () => toggleMenu(true)), HP('ak', CH.mic === 'on' ? 'mic' : 'chat', 'Ask', listen)]; if (near && !other) L.push(HP('ld', 'land', 'Land', land, { fill: 1 })); else if (t) L.push(HP('go', 'go', 'Travel', () => travel(t), { fill: 1 })); else L.push(HP('fd', 'find', 'Search', () => goCat('find'), { fill: 1 })); if (near && other) L.push(HP('ld', 'land', 'Land', land)); if (canScoop()) L.push(HP('dl', 'air', dr || 'Scoop', drill)); else if (t && canScan(t)) L.push(HP('sc', 'scan', SC.k === t.k && !SC.res ? 'Stop' : 'Scan', scan)); L.push(HP('mp', 'planet', 'Map', () => openMap())); if (dark && near && L.length < 6) L.push(morn); return L;
+  const near = b && b.landable && len(S.pB) < b.R * 6, other = t && t.b !== b, L = [HP('mn', 'map', 'Menu', () => toggleMenu(true)), HP('ak', CH.mic === 'on' ? 'mic' : 'chat', 'Ask', listen)]; if (near && !other) L.push(HP('ld', 'land', 'Land', land, { fill: 1 })); else if (t) L.push(HP('go', 'go', 'Travel', () => travel(t), { fill: 1 })); else L.push(HP('fd', 'find', 'Search', () => goCat('find'), { fill: 1 })); if (near && other) L.push(HP('ld', 'land', 'Land', land)); if (canScoop()) L.push(HP('dl', 'air', dr || 'Scoop', drill)); else if (t && canScan(t)) L.push(HP('sc', 'scan', SC.k === t.k && !SC.res ? 'Stop' : 'Scan', scan)); L.push(HP('mp', 'planet', 'Map', () => openMap())); if (near && L.length < 5) L.push(HP('lo', 'low', LANDING.L.on ? 'Climb out' : 'Fly low', () => LANDING.low(), { on: LANDING.L.on })); if (dark && near && L.length < 6) L.push(morn); return L;
 }
 const trailB = { t: 0, L: null }; let hudT = 0;
 function hudStep(dt, xr) {
@@ -364,7 +381,7 @@ function hudStep(dt, xr) {
   // speed and fuel, or height
   if (!w && show && !(ch?.sim instanceof Lander)) { if (slowT || !hud.ship.visible) { const alt = b ? len(S.pB) - b.R - (b.height ? b.ground(nrm(S.pB)) : 0) : 0, cap = PL.TANK[PL.lv(P, 'tank')], tv = t ? rot(iq, nrm(vecTo(t))) : null; hud.shipO = { l: { f: clamp((Math.log10(Math.max(S.v, 1)) + .3) / 25, 0, 1), p: ['icon:speed', ...spl(fmtV(S.v))] }, r: career() ? { f: P.fuel / cap, c: P.fuel < 20 ? RD3 : W3, p: ['icon:fuel', HD(Math.floor(P.fuel), 1)] } : b ? { f: clamp(Math.log10(Math.max(alt, 1)) / 9, 0, 1), p: ['icon:land', ...spl(fmtD(alt))] } : t ? { f: clamp(Math.log10(Math.max(distTo(t), 1)) / 26, 0, 1), p: ['icon:go', ...spl(fmtD(distTo(t)))] } : { f: 0, p: ['icon:star', HD(stars.n.toLocaleString('en-US'))] }, c: MP.on || ch ? null : ['icon:' + (b ? b.kind === 'gas' ? 'planet' : 'world' : S.sys ? 'star' : 'galaxy'), b ? b.n : S.sys ? S.sys.n : place()], az: tv && !ch ? Math.atan2(tv[0], -tv[2]) / D : null, pod: set.cockpit }; hud.shipRing(hud.shipO); } } else hud.shipRing(null);
   // on foot
-  if (w && b?.height && show) { const d = nrm(S.pB), F = nav.frame(d), f = rot(S.qB, [0, 0, -1]), head = Math.atan2(dot(f, F.e), dot(f, F.n)), iB = inv(S.qB), h = clamp(len(S.pB) - b.R - b.ground(d), .4, 60), rel = p => rot(iB, sub(p, S.pB)), azOf = p => { const v = rel(p); return Math.atan2(v[0], -v[2]); }, hf = new V3(0, 0, -1).applyQuaternion(cam.quaternion), low = set.surv && (suit.air < .2 || suit.pow < .2), marksL = [], pins = [], dist = p => len(sub(p, S.pB));
+  if (w && b?.height && show) { const d = nrm(S.pB), F = nav.frame(d), f = rot(S.qB, [0, 0, -1]), head = Math.atan2(dot(f, F.e), dot(f, F.n)), iB = inv(S.qB), h = clamp(len(S.pB) - b.R - LANDING.floor(b, d), .4, 60), rel = p => rot(iB, sub(p, S.pB)), azOf = p => { const v = rel(p); return Math.atan2(v[0], -v[2]); }, hf = new V3(0, 0, -1).applyQuaternion(cam.quaternion), low = set.surv && (suit.air < .2 || suit.pow < .2), marksL = [], pins = [], dist = p => len(sub(p, S.pB));
     if (shipB) { marksL.push({ az: azOf(shipB), c: AM3 }); if (low || dist(shipB) > 30) pins.push({ p: rel(shipB), c: AM3, l: ['icon:ship', 'Ship', ...spl(fmtD(dist(shipB)))] }); } if (S.way) { marksL.push({ az: azOf(S.way), c: W3 }); pins.push({ p: rel(S.way), c: W3, l: ['icon:mark', ...spl(fmtD(dist(S.way)))] }); } if (rover.on && S.mode !== 'drive' && rover.b === b) { marksL.push({ az: azOf(rover.p), c: HGR }); if (dist(rover.p) > 25) pins.push({ p: rel(rover.p), c: HGR, l: ['icon:rover', ...spl(fmtD(dist(rover.p)))] }); }
     if (slowT || !hud.footO) { const el = Math.asin(clamp(sunEl(b, d), -1, 1)) / D, dv = S.mode === 'drive'; hud.footO = set.surv ? { l: { f: suit.air, c: suit.air < .2 ? RD3 : W3, big: suit.air < .2, p: ['icon:air', HD(Math.round(suit.air * 100)), HU('%')] }, r: { f: suit.pow, c: suit.pow < .2 ? RD3 : W3, big: suit.pow < .2, p: ['icon:bolt', HD(Math.round(suit.pow * 100)), HU('%')] } } : { l: { f: S.v / (dv ? 32 : 10), p: ['icon:' + (dv ? 'speed' : 'foot'), HD(dv ? Math.round(S.v * 2.23694) : S.v.toFixed(1)), HU(dv ? 'mph' : 'm/s')] }, r: { f: Math.max(0, el / 90), p: ['icon:sun', HD(Math.round(el)), HU('°', 1.1)] } }; hud.footO.c = S.dr ? ['icon:drill', HD(Math.round(S.dr.t * 100)), HU('%')] : set.surv && dv ? ['icon:speed', HD(Math.round(S.v * 2.23694)), HU('mph')] : null; }
     Object.assign(hud.footO, { h, head: Math.atan2(-hf.x, -hf.z), north: -head, quiet: hud.wOn && !xr || hud.wUp && xr, marks: marksL.slice(0, 4), pins: pins.slice(0, 3) }); if (!xr) hud.footO.head = 0; hud.footRing(hud.footO, dt);
@@ -520,7 +537,7 @@ function labels(dt, hq) {
 }
 
 // ---------- input
-const ray = new THREE.Raycaster(), keys = new Set(); let hits = null; const activeP = () => [...panels.filter(p => p.mesh.visible && p !== toast && p !== talk && p !== perf || p === perf && perf.mesh.visible).map(p => p.mesh), ...hud.hits()], ordOf = o => o.panel ? 100 : o.pad ? 80 : o.mapB ? 70 : 60;
+const ray = new THREE.Raycaster(), keys = new Set(); let hits = null; const activeP = () => [...panels.filter(p => p.mesh.visible && p !== toast && p !== talk && p !== perf || p === perf && perf.mesh.visible).map(p => p.mesh), ...hud.hits(), ...MODS.flatMap(m => m.hits?.() || [])], ordOf = o => o.panel ? 100 : o.pad ? 80 : o.mapB ? 70 : 60;
 function cast(o, d) { ray.set(o, d); const h = ray.intersectObjects(activeP(), false).sort((a, b) => ordOf(b.object) - ordOf(a.object) || a.distance - b.distance)[0]; if (hud.hover(h?.object)) buzz(.15, 12); for (const p of panels) if (p.hot(h && h.object.panel === p ? h.uv : null)) buzz(.15, 12); return h; }
 function aim(d) { // whatever you point at in space
   let best = null, bs = 1e9; const o = p => p.angle; const tryT = (t, v, a) => { const l = len(v), c = Math.acos(clamp(dot(v, [d.x, d.y, d.z]) / l, -1, 1)), s = c - a; if (s < .035 && s + (a > .02 ? .02 : 0) < bs) { bs = s + (a > .02 ? .02 : 0); best = t; } };
@@ -550,8 +567,8 @@ let snapped = false;
 function xrInput(dt) {
   S.mv.x = S.mv.y = S.mv.z = 0; S.boost = 0; S.jet = false; S.roll = 0; let ty = 0, tp = 0;
   for (const o of ctr) { if (!o.gp) continue; const a = o.gp.axes, b = o.gp.buttons.map(q => q.pressed), dz = v => Math.abs(v) < .14 ? 0 : (v - Math.sign(v) * .14) / .86, x = dz(a[2] ?? a[0] ?? 0), y = dz(a[3] ?? a[1] ?? 0), once = i => b[i] && !o.was[i];
-    if (o.hand === 'left') { if (b[1] && !gnd()) { S.mv.y = -y; S.roll = -x; } else { S.mv.x = x; S.mv.z = -y; } S.boost = o.gp.buttons[0]?.value || 0; if (once(3)) gnd() || canScoop() ? drill() : scan(); if (once(4)) gnd() ? board() : land(); if (once(5)) { if (gnd()) toggleRover(); else { set.consts = !set.consts; persist(); } } }
-    else if (o.hand === 'right') { ty = -x; tp = y; if (once(4)) { if (gnd()) S.jump = true; else if (S.tgt) travel(S.tgt); } if (b[4] && gnd() && S.air) S.jet = true; if (once(5)) toggleMenu(); if (once(1)) listen(); }
+    if (o.hand === 'left') { if (b[1] && !gnd()) { S.mv.y = -y; S.roll = -x; } else { S.mv.x = x; S.mv.z = -y; } S.boost = o.gp.buttons[0]?.value || 0; if (once(3) && !gnd() && (b[0] || b[1])) WARP.level(WARP.W.lv + (b[0] ? 1 : -1)); else if (once(3)) gnd() || canScoop() ? drill() : scan(); if (once(4)) gnd() ? board() : land(); if (once(5)) { if (gnd()) toggleRover(); else { set.consts = !set.consts; persist(); } } }
+    else if (o.hand === 'right') { ty = -x; tp = y; if (once(4)) { if (gnd()) S.jump = true; else if (S.tgt) travel(S.tgt); } if (b[4] && gnd() && S.air) S.jet = true; if (once(5)) S.trip ? stopTrip() : toggleMenu(); if (once(1)) listen(); }
     const [p, d] = beam(o), h = o.hand !== 'left' ? cast(p, d) : null; o.l.visible = o.dt.visible = o.hand !== 'left'; const L = h ? h.distance : .5; o.l.scale.z = L; o.l.material.opacity = h ? .8 : .25; o.dt.position.z = -L; o.dt.visible = !!h; o.was = b; }
   if (S.auto) return; if (set.snap || gnd() && set.snap) { if (Math.abs(ty) > .6 && !snapped) { turn(Math.sign(ty) * Math.PI / 6, 0); snapped = true; } if (Math.abs(ty) < .3) snapped = false; } else if (ty) turn(ty * dt * 1.15, 0); if (tp && !gnd()) turn(0, -tp * dt * .7 * -1); if (S.roll) turn(0, 0, S.roll * dt * .8);
 }
@@ -559,14 +576,14 @@ function flatInput(dt) { S.wheel = (S.wheel || 0) * Math.exp(-dt * 2.2); S.mv.x 
 
 // ---------- flying
 function reference() { // how far to the nearest thing: sets how fast you go
-  let r = 1e40; if (S.sys) { for (const b of S.sys.bodies) { const d = len(sub(S.m, b.pos)); let a = d - b.R; if (b === S.att) a -= b.height ? b.ground(nrm(S.pB)) : 0; else if (a < 0) a = b.R * .01; r = Math.min(r, Math.max(a, 3)); } if (S.sys.star) r = Math.min(r, Math.max(len(S.m) - S.sys.star.R * RS, 1e5)); if (S.sys.hole) r = Math.min(r, Math.max(len(S.m) - 1.2 * S.sys.hole.rs, S.sys.hole.rs * .05)); for (const c of craft) r = Math.min(r, Math.max(len(sub(S.m, c.pos)) - c.size * .55, 2)); }
+  let r = 1e40; if (S.sys) { for (const b of S.sys.bodies) { const d = b === S.att ? len(S.pB) : len(sub(S.m, b.pos)); let a = d - b.R; if (b === S.att) a += 12 - (b.height ? b.ground(nrm(S.pB)) : 0); else if (a < 0) a = b.R * .01; r = Math.min(r, Math.max(a, 3)); } if (S.sys.star) r = Math.min(r, Math.max(len(S.m) - S.sys.star.R * RS, 1e5)); if (S.sys.hole) r = Math.min(r, Math.max(len(S.m) - 1.2 * S.sys.hole.rs, S.sys.hole.rs * .05)); for (const c of craft) r = Math.min(r, Math.max(len(sub(S.m, c.pos)) - c.size * .55, 2)); }
   r = Math.min(r, Math.max(S.nd, 1e-4) * PC); if (gals && galNear) r = Math.min(r, Math.max(galNear.d, gals.r[galNear.i] * .15) * PC); return r;
 }
 let galNear = null, slow = 0;
 function fly(dt) {
-  const w = [S.mv.x, S.mv.y, -S.mv.z], a = Math.min(1, len(w)); S.ref = reference(); const top = S.ref * .55 * PL.SPEED[PL.lv(P, 'drive')] * (1 + S.boost * (S.sys ? 3.5 : 60)); const want = a * a * top; S.thr += (a - S.thr) * Math.min(1, dt * 3); S.cv = S.cv ?? 0; S.cv += (want - S.cv) * Math.min(1, dt * (want < S.cv ? 7 : 2.6)); if (a > .02) S.wd = nrm(w); S.v = S.cv; if (S.cv < .01 || !S.wd) { S.v = 0; if (S.att) fromB(); return; }
-  const st = mul(S.wd, S.cv * dt);
-  if (career() && !S.ch) { const w = rot(S.q, S.wd), o = S.sys?.sol ? S.m : mul(upos(), PC); if (len(o) > PL.RANGE[PL.lv(P, 'drive')] && dot(w, o) > 0) { S.cv = 0; if (!toastT) say('Edge of your range', 'lock', 'Upgrade the star drive'); return; } }
+  const w = [S.mv.x, S.mv.y, -S.mv.z], a = Math.min(1, len(w)); S.ref = reference(); const top = S.ref * .55 * PL.SPEED[PL.lv(P, 'drive')] * (1 + S.boost * (S.sys ? 3.5 : 60)); const want = a * a * top; S.thr += (a - S.thr) * Math.min(1, dt * 3); S.cv = S.cv ?? 0; S.cv += (want - S.cv) * Math.min(1, dt * (want < S.cv ? 7 : 2.6)); if (a > .02) S.wd = nrm(w); S.v = S.cv; const fast = WARP.speed(dt, a); if (fast !== null) { S.v = fast; S.cv = Math.min(fast, S.ref * .5); S.wd = [0, 0, -1]; } if (S.v < .01 || !S.wd) { S.v = 0; if (S.att) fromB(); return; }
+  const st = mul(S.wd, S.v * dt);
+  if (career() && !S.ch) { const w = rot(S.q, S.wd), o = S.sys?.sol ? S.m : mul(upos(), PC); if (len(o) > PL.RANGE[PL.lv(P, 'drive')] && dot(w, o) > 0) { S.cv = S.v = 0; WARP.drop(null, 'Edge of your range'); if (!toastT) say('Edge of your range', 'lock', 'Upgrade the star drive'); return; } }
   if (S.att) { const b = S.att; S.pB = add(S.pB, rot(S.qB, st)); const l = len(S.pB), d = nrm(S.pB), g = b.R + (b.height ? b.ground(d) : 0) + (b.kind === 'gas' ? 1500 : 3); if (l < g) { S.pB = mul(d, g); } fromB(); if (l > b.R * 7) S.att = null; } else S.m = add(S.m, rot(S.q, st));
   if (!S.sys && len(S.m) > PC * 1e-3) moveTo(upos(), [0, 0, 0]);
   const sa = S.sys?.sol && sol.body('Saturn'); if (sa) { const p = rot(inv(sa.quat), sub(S.m, sa.pos)), z = Math.sign(p[2]), q = Math.hypot(p[0], p[1]); if (S.rz && z !== S.rz && q > 74.5e6 && q < 140.5e6) log('rings'); S.rz = z; }
@@ -595,6 +612,7 @@ perf.draw = (c, p) => {
 function step(dt, time) {
   const T0 = performance.now(); R.info.reset();
   const xr = R.xr.isPresenting; xr ? xrInput(dt) : flatInput(dt);
+  for (const m of MODS) m.input?.(dt, xr);
   S.JD += dt * S.rate / 86400; if (S.sys) { const pv = S.ride && S.ride.pos; S.sys.time(S.JD); for (const c of craft) { c.prev = c.pos; c.pos = craftPos(c); } }
   const chOn = S.ch && !S.auto && chStep(dt); if (career() && P.fuel < 40 && !S.auto) P.fuel = Math.min(40, P.fuel + dt / 3);
   drillStep(dt); survive(dt); if (CH.t > 0) { CH.t -= dt; if (CH.t <= 0) talk.mesh.visible = false; }
@@ -611,9 +629,9 @@ function step(dt, time) {
   const hq = cam.getWorldQuaternion(tmpQ), Pw = upos(); view.d = rot(hq, [0, 0, -1]); view.half = xr ? 1.12 : Math.atan(Math.hypot(1, cam.aspect) * Math.tan(cam.fov * D / 2)) + .04; const px = xr ? 1.5 : R.getPixelRatio();
   // stars and deep sky
   selStars(); stars.cam(Pw); stars.u.px.value = own.u.px.value = px; stars.u.skip.value = 0; const sunk = S.att?.atm && !S.att.atm.thin ? (() => { const b = S.att, h = (len(S.pB) - b.R) / b.atm.H, e = sunEl(b, nrm(S.pB)); return clamp(1 - Math.exp(-h / 1.6) * 1, 0, 1) + (1 - clamp((e + .18) / .16, 0, 1)) * Math.exp(-(b.atm.tM) * 1.5); })() : 1; const gain = clamp(Math.max(sunk, sky.dark), 0, 1); stars.u.gain.value = own.u.gain.value = gain; stars.mesh.visible = gain > .01;
-  mw.mu.g.value = gain; mw.mesh.visible = gain > .01; mw.update(R, Pw, S.force); S.force = false; const gr = Math.hypot(...mw.gp); cloudMW.mesh.visible = gr > 9 && gain > .5; if (cloudMW.mesh.visible) { cloudMW.build('Milky Way', 'SBb', [0, 0, 1], TIER.gal, true); const o = mul(sub(Pw, GC), 1 / 17000); cloudMW.u.off.value.set(...o); cloudMW.u.px.value = px; cloudMW.u.sc.value = 900; cloudMW.u.a.value = clamp((gr - 9) / 10, 0, 1) * clamp(400 / gr, .0, 1) * .8; } else if (gr < 3 && 0) cloudMW.key = 0;
-  if (gals) { const u = gals.u; u.off.value.set(Pw[0] / 1e6, Pw[1] / 1e6, Pw[2] / 1e6); u.gain.value = gain; u.pix.value = xr ? .0009 : cam.fov * D / innerHeight / 1; gals.mesh.visible = gain > .05; const n = galNear, near = n && n.d < gals.r[n.i] * 9; u.hide.value = near ? n.i : -1; cloudG.mesh.visible = !!near; if (near) { cloudG.build('g' + n.i, GTYPES[gals.t[n.i]], [gals.nn[n.i * 3], gals.nn[n.i * 3 + 1], gals.nn[n.i * 3 + 2]], TIER.gal); const c = [gals.p[n.i * 3], gals.p[n.i * 3 + 1], gals.p[n.i * 3 + 2]], o = mul(sub(Pw, c), 1 / gals.r[n.i]); cloudG.u.off.value.set(...o); cloudG.u.px.value = px; cloudG.u.sc.value = 900; } }
-  for (const n of nebs) { const o = mul(sub(Pw, n.pc), 1 / n.R), d = len(o); n.mesh.visible = d < 260 && gain > .3; if (n.mesh.visible) { n.u.off.value.set(...o); n.u.px.value = px; n.u.sc.value = 900; n.u.a.value = clamp((260 - d) / 120, 0, 1) * (d > 30 ? 1 : 1); } }
+  const pix = xr ? .0009 : cam.fov * D / innerHeight; if (gals) { if (!gals.names) gals.name(galN); const u = gals.u; u.off.value.set(Pw[0] / 1e6, Pw[1] / 1e6, Pw[2] / 1e6); u.gain.value = gain; u.pix.value = pix; gals.mesh.visible = gain > .05; }
+  mw.update(R, Pw, { gals, gain, px, pix, dt, gov: S.gov ?? 1, force: S.force }); S.force = false;
+  nebF.step(Pw, dt, gain, px, xr, S, PC);
   conL.visible = set.consts && gain > .2; conL.material.uniforms.off.value.set(...Pw); conL.material.uniforms.a.value = .5 * clamp(1.4 - len(Pw) / 60, .08, 1) * gain;
   // current system
   const s = S.sys, sv = s?.star; starM.visible = glowM.visible = own.mesh.visible = !!sv; let sunDir = [0, 0, 1], sunC = new V3(1, 1, 1);
@@ -639,6 +657,7 @@ function step(dt, time) {
   S.fade += clamp((S.fadeT || 0) - S.fade, -dt * 2.6, dt * 4); fadeM.material.opacity = S.fade; fadeM.visible = S.fade > .004; const sp = S.auto ? .85 : gnd() ? clamp(S.v / (S.mode === 'drive' ? 24 : 9), 0, .6) : clamp(S.cv / (S.ref * .5 + 1), 0, 1) * .8; vigM.material.uniforms.k.value += ((set.vig && xr ? sp : 0) - vigM.material.uniforms.k.value) * Math.min(1, dt * 4); vigM.visible = vigM.material.uniforms.k.value > .02;
   const air = S.att?.atm && !S.att.atm.thin && S.att.height ? Math.exp(-(len(S.pB) - S.att.R) / S.att.atm.H) * clamp((S.att.atm.p ?? .3) ** .3, .15, 1) * (gnd() ? .5 : .3) : 0; sound.set(S.mode === 'drive' ? clamp(S.v / 26, 0, .8) : S.auto ? .9 : clamp(S.thr + S.boost * .4 * S.thr, 0, 1), air, S.mode === 'walk');
   perf.mesh.visible = set.perf && (xr || !menu.mesh.visible); PF.pt = (PF.pt || 0) + dt; if (perf.mesh.visible && PF.pt > .5) { PF.pt = 0; perf.dirty = true; }
+  for (const m of MODS) m.step?.(dt, xr, time);
   hudStep(dt, xr); panels.forEach(p => p.refresh()); const T1 = performance.now(); R.render(scene, cam); const T2 = performance.now(); PF.code += (T1 - T0 - PF.code) * .05; PF.draw += (T2 - T1 - PF.draw) * .05; PF.tris = R.info.render.triangles; PF.calls = R.info.render.calls;
 }
 
@@ -660,5 +679,9 @@ async function boot() {
 $('play').onclick = () => { sound.start(); $('intro').hidden = true; say('Tap anything to target it', 'eye', 'Then travel. Menu has every destination.'); };
 $('vr').onclick = async () => { sound.start(); try { const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking', 'layers'] }); s.addEventListener('end', () => { layout(); size(); $('intro').hidden = false; }); await R.xr.setSession(s); if (s.updateTargetFrameRate && s.supportedFrameRates?.includes(72)) s.updateTargetFrameRate(72).catch(() => { }); $('intro').hidden = true; layout(); say('Point and pull the right trigger', 'eye', 'A: travel   B: menu   X: land'); } catch (e) { $('err').textContent = 'VR could not start here: ' + e.message; } };
 document.addEventListener('visibilitychange', () => document.hidden ? sound.suspend() : sound.start && 0);
-window.OU = { lookQ, Lander, P, PL, ask, find, drill, suit, nav, startCh, endCh, CHAL, CH, markHere, putBeacon, hud, fx, SC, MP, openMap, mapPick, mapDraw, scanHere, padList, talk, gate, craftNow: k => PL.craft(P, PL.CRAFT.find(c => c.k === k)),  PF, governor,  jumpTo,  sky, EVENTS, eventPose, nextEclipse, lookDown() { const d = nrm(S.pB); S.qB.copy(lookQ(mul(d, -1), [0, 0, 1])); fromB(); }, rover, toggleRover, scan, planetScan, light, shN, shF, marks, S, T, sol, travel, land, board, step, R, scene, cam, pickT, toggleMenu, lists, M, set, save, stars, gals: () => gals, holes, nebs, getStars, waitFor, mw, turn, pool, exoBy, menu, card, get fps() { return fps; } };
+window.OU = { nebF, GEAR, PARTS, TREK, METRICS, ACTIONS, KIT, INSTR, WARP, LANDING, ARMS, SHOP, lookQ, Lander, P, PL, ask, find, drill, suit, nav, startCh, endCh, CHAL, CH, markHere, putBeacon, hud, fx, SC, MP, openMap, mapPick, mapDraw, scanHere, padList, talk, gate, craftNow: k => PL.craft(P, PL.CRAFT.find(c => c.k === k)),  PF, governor,  jumpTo,  sky, EVENTS, eventPose, nextEclipse, lookDown() { const d = nrm(S.pB); S.qB.copy(lookQ(mul(d, -1), [0, 0, 1])); fromB(); }, rover, toggleRover, scan, planetScan, light, shN, shF, marks, S, T, sol, travel, land, board, step, R, scene, cam, pickT, toggleMenu, lists, M, set, save, stars, gals: () => gals, holes, nebs, getStars, waitFor, mw, turn, pool, exoBy, menu, card, get fps() { return fps; } };
+for (const m of MODS) m.init?.();
 boot().catch(e => { console.error(e); $('err').textContent = 'Could not load: ' + e.message; });
+// Shared with the other parts of the game. They may read these while the game runs, never while their own file is loading.
+export { HAM, HRD, MODS, V3, QT, $, add, sub, mul, len, nrm, dot, rot, inv, clamp, smooth, lookQ, ua, quest, phone, params, store, save, persist, set, P, career, TIER, R, scene, rig, cam, sunL, amb, size, JD0, S, upos, SUN, names, nameList, exo, exoBy, gals, galN, consts, ids, setSys, sol, starName, tyc, sysFor, moveTo, reanchor, starM, glowM, one, starLook, sky, stars, own, mw, cloudG, cloudMW, nebs, holeO, holes, conL, sw, selBusy, selAt, gets, gid, loaded, getStars, selStars, entering, nearCheck, GL, models, flatten, model, craft, cg, craftPos, addCraft, clearCraft, siteG, sites, dirLL, shipX, marks, rover, head, shN, shF, shT, plumes, gnd, fadeM, vigM, menu, card, dashP, toast, perf, talk, panels, layout, toastT, toastA, say, nextToast, T, distTo, vecTo, pickT, far0, gate, travel, leg, waitFor, autoStep, attach, fromB, sunEl, fixSun, dateS, shipB, land, stepOut, board, toggleRover, rCol, drive, level, walk, rocks, nSam, MIS, HID, has, log, visit, note, check, ELC, M, lists, CATS, jumping, jumpTo, fillLists, exoD, surprise, toggleMenu, hud, fx, imgs, V3a, spl, getImg, palC, angR, statsOf, MP, mapDraw, openMap, mapPick, goCat, scanHere, HP, padList, trailB, hudT, hudStep, SC, learn, scanR, canScan, scanOf, scan, scanStep, pct, sub1, drawScan, place, TR, CH, speak, INDEX, index, find, SUGGEST, nearest, exoP, goTo, ask, listen, spotT, markHere, markOf, toggleMark, markT, beaconG, bGeo, bMat, sameW, beacons, putBeacon, canScoop, drill, drillStep, suit, cond, condT, survive, nav, ring, ring2, flame, startCh, endCh, finish, chStep, dateSof, chDash, keyboard, drawAsk, drawUp, ringTex, tags, tagsReset, tagT, labels, ray, keys, hits, activeP, ordOf, cast, aim, press, cv, drag, mdir, turn, pitch, K, stick, ctr, beam, buzz, snapped, xrInput, flatInput, reference, galNear, slow, fly, last, acc, fps, tmpQ, up1, frame, PF, goal, spot, governor, step, bar, boot, THREE, PL, D, AU, PC, LY, RS, RE, G, C, SITES, CRAFT, GTYPES, NEBULAE, HOLES, GC, fromGal, EL, NAMES, CHAL, MEDAL, Lander, Dock, sound, voice };
+export const put = { shipB: v => { shipB = v; }, pitch: v => { pitch = v; }, cond: v => { cond = v; } };   // to change one of these from another file

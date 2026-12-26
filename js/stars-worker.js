@@ -38,6 +38,22 @@ function select({ p, lim, cap, req }) {
   n = Math.min(n, cap);
   postMessage({ t: 'sel', p, out, idx, n, lim, near, nd: Math.sqrt(nd), total, req }, [out.buffer, idx.buffer]);
 }
+// Stars for fast flight: all those within rad of the line ahead (thinned from the outside in when there are too many), plus the brightest in the sky.
+const RB = new Uint32Array(64);
+function rush({ p, h, len, back, rad, lim, cap, v }) {
+  const [px, py, pz] = p, [hx, hy, hz] = h, out = new Float32Array(cap * 5); let n = 0, cand = null, cs = 1e9;
+  const near = (cx, cy, cz, r) => { const a = cx - px, b = cy - py, g = cz - pz, k = a * hx + b * hy + g * hz; if (k < -back - r || k > len + r) return false; return a * a + b * b + g * g - k * k < (rad + r) ** 2; };
+  const each = f => { for (const t of tiers) if (t) for (const L of t.L) if (near(L[0], L[1], L[2], L[3] * 1.7321)) { const { x, y, z } = t, e = L[4] + L[5]; for (let i = L[4]; i < e; i++) { const a = x[i] - px, b = y[i] - py, g = z[i] - pz, k = a * hx + b * hy + g * hz; if (k < -back || k > len) continue; const q = a * a + b * b + g * g - k * k; if (q < rad * rad) f(t, i, a, b, g, k, q); } } };
+  // brightest first, at most half of the room
+  let room = Math.floor(cap / 2), count = 0; for (let ps = 0; ps < 6; ps++) { for (let i = 0; i < 256; i++) d2[i] = 100 * 10 ** ((lim - (i / 8 - 12)) / 2.5); count = 0; n = 0;
+    for (const t of tiers) { if (!t) continue; const { x, y, z, m, c, L } = t; for (const [cx, cy, cz, bh, s, cnt] of L) { const q = Math.max(0, Math.hypot(cx - px, cy - py, cz - pz) - bh * 1.7321), qq = q * q, e = s + cnt; for (let i = s; i < e; i++) { const l2 = d2[m[i]]; if (qq > l2) break; const a = x[i] - px, b = y[i] - py, g = z[i] - pz; if (a * a + b * b + g * g > l2) continue; if (n < room) { const w = n * 5; out[w] = a; out[w + 1] = b; out[w + 2] = g; out[w + 3] = m[i] / 8 - 12; out[w + 4] = c[i] / 85 - .5; n++; } count++; } } }
+    if (count <= room) break; lim -= Math.min(2, Math.log(count / room) + .1); }
+  RB.fill(0); const r2 = rad * rad; each((t, i, a, b, g, k, q) => { RB[Math.min(63, Math.sqrt(q / r2) * 64 | 0)]++; if (k > v * 1.2 && k < v * 9 && t.m[i] < 158) { const s = Math.sqrt(q) / k + k / v * .004; if (s < cs) { cs = s; cand = [t, i]; } } });
+  let sum = 0, bin = 0; while (bin < 64 && sum + RB[bin] <= cap - n) sum += RB[bin++]; const cut = rad * Math.max(1, bin) / 64, c2 = cut * cut;
+  each((t, i, a, b, g, k, q) => { if (q >= c2 || n >= cap) return; const l2 = d2[t.m[i]]; if (a * a + b * b + g * g <= l2) return; const w = n * 5; out[w] = a; out[w + 1] = b; out[w + 2] = g; out[w + 3] = t.m[i] / 8 - 12; out[w + 4] = t.c[i] / 85 - .5; n++; });
+  if (cand) { const [t, i] = cand, c = t.c[i] / 85 - .5; cand = { p: [t.x[i], t.y[i], t.z[i]], am: t.m[i] / 8 - 12, i: t.base + i, rgb: c < .2 ? [.7, .82, 1] : c < .8 ? [1, .92, .8] : [1, .62, .36] }; }
+  postMessage({ t: 'rush', p, out, n, rad: cut, len, lim, cand }, [out.buffer]);
+}
 function get(i) { for (const t of tiers) if (t && i >= t.base && i < t.base + t.n) { const k = i - t.base; return { i, p: [t.x[k], t.y[k], t.z[k]], am: t.m[k] / 8 - 12, ci: t.c[k] / 85 - .5 }; } return null; }
 let q = Promise.resolve();
 onmessage = ({ data: m }) => {
@@ -45,5 +61,6 @@ onmessage = ({ data: m }) => {
     const P = await Promise.all((m.urls || [m.url]).map(async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); return r.arrayBuffer(); })); const buf = await new Blob(P).arrayBuffer(); decode(m.k, buf, m.base); postMessage({ t: 'loaded', k: m.k, total });
   }).catch(e => postMessage({ t: 'err', e: String(e) }));
   else if (m.t === 'sel') select(m);
+  else if (m.t === 'rush') rush(m);
   else if (m.t === 'get') postMessage({ t: 'got', req: m.req, r: m.ids.map(get) });
 };

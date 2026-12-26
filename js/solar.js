@@ -1,4 +1,5 @@
 // The real solar system: orbits (JPL approximate elements), poles, sizes, moons, spacecraft and places to stand.
+import { PLACES } from './places.js';
 export const AU = 149597870700, PC = 3.0856775814913673e16, LY = 9.4607304725808e15, G = 6.6743e-11, D = Math.PI / 180;
 export const ME = 5.9722e24, RE = 6371000, MJ = 1.89813e27, RJ = 69911000, RS = 695700000, MS = 1.98847e30;
 const el = (a, e, i, L, w, O, r) => ({ a, e, i, L, w, O, r });
@@ -10,7 +11,7 @@ const gas = (H, t, m) => atm(H, t, .06, { mie: m, thin: 1 });
 export const BODIES = [
   { n: 'Mercury', R: 2439.7, M: 3.3011e23, T: 440, kind: 'rock', dem: 'mercury', crater: .55, tint: [1, .96, .9], el: el(.38709927, .20563593, 7.00497902, 252.2503235, 77.45779628, 48.33076593, [.00000037, .00001906, -.00594749, 149472.67411175, .16047689, -.12534081]), pole: [281.01, 61.41, 329.55, 6.1385025] },
   { n: 'Venus', R: 6051.8, M: 4.8675e24, T: 737, kind: 'rock', dem: 'venus', rough: .8, atm: venusAir, clouds: 'venus-clouds', cloudH: 60000, cloudA: 1, tint: [1, .82, .6], el: el(.72333566, .00677672, 3.39467605, 181.9790995, 131.60246718, 76.67984255, [.0000039, -.00004107, -.0007889, 58517.81538729, .00268329, -.27769418]), pole: [272.76, 67.16, 160.2, -1.4813688] },
-  { n: 'Earth', R: 6371, M: 5.9722e24, T: 288, kind: 'rock', dem: 'earth', sea: 0, rough: .85, atm: earthAir, clouds: 'earth_clouds', cloudH: 9000, cloudA: .92, night: 'earth_night', el: el(1.00000261, .01671123, -.00001531, 100.46457166, 102.93768193, 0, [.00000562, -.00004392, -.01294668, 35999.37244981, .32327364, 0]), pole: [0, 90, 190.147, 360.9856235] },
+  { n: 'Earth', R: 6371, M: 5.9722e24, T: 288, kind: 'rock', dem: 'earth', sea: 0, demAt: 'dem/earth.hgz', rugged: 'dem/earth_r.bin', rough: .85, atm: earthAir, clouds: 'earth_clouds', cloudH: 9000, cloudA: .92, night: 'earth_night', el: el(1.00000261, .01671123, -.00001531, 100.46457166, 102.93768193, 0, [.00000562, -.00004392, -.01294668, 35999.37244981, .32327364, 0]), pole: [0, 90, 190.147, 360.9856235] },
   { n: 'Moon', p: 'Earth', R: 1737.4, M: 7.342e22, T: 220, kind: 'rock', dem: 'moon', crater: .95, tint: [1.45, 1.42, 1.38], luna: 1, a: 384400, P: 27.321661 },
   { n: 'Mars', R: 3389.5, M: 6.4171e23, T: 210, kind: 'rock', dem: 'mars', crater: .28, atm: marsAir, tint: [1.08, .95, .85], el: el(1.52371034, .0933941, 1.84969142, -4.55343205, -23.94362959, 49.55953891, [.00001847, .00007882, -.00813131, 19140.30268499, .44441088, -.29257343]), pole: [317.68, 52.89, 176.63, 350.89198226] },
   { n: 'Phobos', p: 'Mars', R: 11.2, M: 1.066e16, T: 233, kind: 'lump', crater: .6, a: 9376, P: .31891 },
@@ -96,10 +97,11 @@ export const SITES = [
   { n: 'Prometheus volcano', b: 'Io', lat: -1.5, lon: -153.9, off: 60, txt: 'A plume about 100 km tall that has erupted for decades.' },
   { n: 'Tiger stripes geysers', b: 'Enceladus', lat: -80.5, lon: 72, off: 28, txt: 'Jets of salty ocean water. They feed one of the rings of Saturn.' },
   { n: 'Hili geyser', b: 'Triton', lat: -57, lon: 28, off: 7, txt: 'Dark nitrogen plume 8 km tall, seen by Voyager 2 in 1989.' },
-  { n: 'Mount Everest region', b: 'Earth', lat: 27.6, lon: 86.9, txt: 'The Himalaya at the resolution of the global map.' },
-  { n: 'Grand Canyon region', b: 'Earth', lat: 36.1, lon: -112.1, txt: 'The Colorado Plateau.' },
+  { n: 'Mount Everest', b: 'Earth', lat: 27.9881, lon: 86.9250, txt: 'The highest point on Earth, 8,849 m. The slopes around the summit are imagined.' },
+  { n: 'Grand Canyon', b: 'Earth', lat: 36.0400, lon: -112.1000, txt: 'South rim. The river course and depth are real, the walls between are imagined.' },
   { n: 'Sputnik Planitia', b: 'Pluto', lat: 20, lon: 172, txt: "Pluto's heart: a glacier of frozen nitrogen." },
 ];
+SITES.push(...PLACES); { const o = BODIES.map(b => b.n); SITES.sort((a, b) => (a.b === 'Earth' ? -1 : o.indexOf(a.b)) - (b.b === 'Earth' ? -1 : o.indexOf(b.b))); }   // grouped by world, Earth first
 const y0 = 2460676.5; // 1 Jan 2025
 export const CRAFT = [
   { n: 'International Space Station', m: 'iss', size: 109, orb: 'Earth', alt: 420, inc: 51.6, P: .0644, txt: 'Lived in without a break since November 2000.' },

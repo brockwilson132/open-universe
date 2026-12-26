@@ -26,3 +26,6 @@ Career, mining, challenges and survival
 - Landing challenges use real gravity and real sites. Engine power, fuel and starting height are simplified.
 - The docking arm on the space station is invented. The grand tour uses Voyager 2's real flyby dates.
 - Survival uses each world's temperature and air. Radiation is an estimate, and air and power drain faster than in a real suit.
+
+Milky Way seen from near the Sun: NASA/Goddard Space Flight Center Scientific Visualization Studio. Gaia DR2: ESA/Gaia/DPAC.
+Earth elevation near landing places: see tools/earthdem.py.
